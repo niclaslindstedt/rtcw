@@ -1,9 +1,10 @@
-# Return to Castle Wolfenstein (single player) — vanilla reference
+# Return to Castle Wolfenstein (single player and multiplayer) — vanilla reference
 
 ## Purpose
 
-This directory is a **reference copy of the original Return to Castle Wolfenstein single player game
-(2001; id Software / Gray Matter / Nerve; GPL source release of SP 1.41, 2010)**. Use it to check
+This directory is a **reference copy of the original Return to Castle Wolfenstein (2001; id Software /
+Gray Matter / Nerve; GPL source releases of SP 1.41 and MP 1.41b, 2010)**: the single player game
+in `RTCW-SP/` (`./wolfsp`) and the multiplayer game in `RTCW-MP/` (`./wolfmp`). Use it to check
 how the original game does things, and how it looks and behaves: engine, renderer, shaders, game
 logic (weapons, AI casts and their scripts, movement, save games), cgame (HUD, effects,
 prediction), the menus, file formats. Its value depends on it staying vanilla:
@@ -23,14 +24,17 @@ Siblings with the same layout and tooling: `../quake`, `../quake2`, `../quake3`.
 rtcw/
   Makefile           make / make data / make run / make clean  (wraps RTCW-SP/Makefile.sdl)
   run.sh             starts ./wolfsp (builds first if missing); extra args are passed through
+  run-mp.sh          starts ./wolfmp the same way
   tools/agentshot.py automation: place player, screenshot, fps/render stats (see Agent tooling)
   tools/extract_data.py  `make data`: copies the game data from an install, or unpacks it from the CD image
   .github/workflows/build.yml  CI: compile on Linux (gcc, clang, x86_64 + aarch64) and macOS; no game data
-  wolfsp             built engine executable (renderer, client, server, botlib in one binary)
+  wolfsp             built single player engine (renderer, client, server, botlib in one binary)
+  wolfmp             built multiplayer engine (client + listen/dedicated server)
   main/              game data and the built game modules: local only, git-ignored, NEVER commit or publish
     pak0.pk3 sp_pak1.pk3 sp_pak2.pk3   id's single player paks (from make data)
-    mp_pak0-2.pk3    the multiplayer paks (the SP engine doesn't load mp_*; copied as the installer does)
-    qagame<arch>.so cgame<arch>.so ui<arch>.so   built: the game modules from this source
+    mp_pak0-2.pk3    the multiplayer paks (the SP engine doesn't load mp_*; wolfmp loads pak0 + mp_*)
+    qagame<arch>.so cgame<arch>.so ui<arch>.so   built: the SP game modules from this source
+    qagame.mp.<arch>.so cgame.mp.<arch>.so ui.mp.<arch>.so   built: the MP game modules
     rtcwkey          the installer's CD key file (SP never asks for a key)
     wolfconfig.cfg   written by the game (your settings); save/ (savegames), screenshots/
     agent/           scratch cfgs and home dir of tools/agentshot.py
@@ -44,6 +48,11 @@ rtcw/
                      linux_common.c are compiled; unix_main.c was the starting point of sdl/sys_sdl.c)
     src/win32/ macosx/ bspc/ extractfuncs/ ft2/ idLib/   id's other platform layers and tools: not built
     main/ui/menudef.h   id's menu definitions header (the .menu files themselves are in the paks)
+  RTCW-MP/           source of https://github.com/id-Software/RTCW-MP (commit 937b209) + the same SDL2 port
+    Makefile.sdl     as RTCW-SP's, with MP's file lists (src/unix/Conscript-*); wolfmp, *.mp.<arch>.so
+    src/sdl/         the SP port's SDL layer and agent commands, adapted (sys_sdl.c from MP's unix_main.c,
+                     agent_team instead of agent_pregame) + sdl_qgl_linked.h (see Deviations)
+    MAIN/            id's menudef.h headers (upper case in id's repo)
 ```
 
 ## Game data (never committed)
@@ -64,8 +73,10 @@ running it: it reads the ISO 9660 directory, inflates the installer's deflate st
 them by matching each stream's CRC-32 with the WiseScript's install entries. That takes ~3 s and
 writes what the installer puts in `Main/`. From an installed game it copies `Main/*.pk3` instead.
 
-The GPL source is SP 1.41; the retail CD is 1.0 (no `sp_pak3.pk3`/`sp_pak4.pk3` from the
-patches). Everything tested so far works with the 1.0 paks: menus, all 25 campaign maps, save/load.
+The GPL sources are SP 1.41 and MP 1.41b; the retail CD is 1.0 (no `sp_pak3`/`sp_pak4`,
+`mp_pak3-5`, `mp_bin` from the patches). Everything tested so far works with the 1.0 paks: SP menus,
+all 25 campaign maps, save/load; the MP menu and all 8 MP maps for both teams (one UI edit, see
+Deviations). Paks from an installed patched game are copied too (`make data` takes all `Main/*.pk3`).
 
 Without the full game (e.g. in the cloud or CI) there is nothing to run. CI only compiles.
 
@@ -79,11 +90,14 @@ sudo apt install build-essential libsdl2-dev zlib1g-dev libgl-dev
 ```
 
 ```
-make                                   # build ./wolfsp and main/{qagame,cgame,ui}<arch>.so
+make                                   # build ./wolfsp, ./wolfmp and their game modules in main/
+make sp / make mp                      # only one of them
 make CC=gcc CXX=g++                    # pick the compiler (Linux: gcc or clang)
 make run                               # build if needed, then play (fails if main/pak0.pk3 is missing)
 make run ARGS="+set r_fullscreen 0 +spdevmap escape1"
 ./run.sh +set r_mode -1 +set r_customwidth 1920 +set r_customheight 1080
+make run-mp                            # multiplayer (./run-mp.sh)
+./run-mp.sh +set g_warmup 0 +devmap mp_beach   # a listen server; the limbo menu picks team / class
 ```
 
 - Defaults are vanilla: `r_mode 3` (640x480) **fullscreen**, the intro cinematic (`wolfintro.RoQ`)
@@ -97,6 +111,10 @@ make run ARGS="+set r_fullscreen 0 +spdevmap escape1"
   village2 chateau dark dig castle end (+ cutscene*).
 - With `+devmap` on the command line the intro cinematic takes over the client and the connection
   never completes (vanilla); add `+set com_introplayed 1`.
+- Multiplayer: `wolfmp` writes `main/wolfconfig_mp.cfg`. The MP maps: mp_assault mp_base mp_beach
+  mp_castle mp_depot mp_destruction mp_sub mp_village. `sv_pure` defaults to 0 in this port (see
+  Deviations); `g_redlimbotime`/`g_bluelimbotime` (ms, vanilla 30000) are the respawn waves. The SP
+  menu's MULTIPLAYER and the MP menu's SINGLE PLAYER buttons start the other executable.
 - `main/wolfconfig.cfg` is written whenever an archived cvar changes (vanilla). Delete it to get the
   defaults back, or start with `+safe` to ignore it once.
 - Savegames: `savegame name` / `loadgame name` (`main/save/name.svg`), plus `save/current.svg`
@@ -131,6 +149,7 @@ tools/agentshot.py --map escape1 --pos 1808 1600 -760 --angles 10 -110 0 --weapo
 tools/agentshot.py --map village1 --width 1280 --height 720 --nohud --cmd "cg_drawGun 0" --out /tmp/rtcw/x
 tools/agentshot.py --map escape1 --no-notarget --settle 900 --save t1 --out /tmp/rtcw/fight
 tools/agentshot.py --load t1 --out /tmp/rtcw/loaded      # main/agent/home/main/save/t1.svg
+tools/agentshot.py --mp --map mp_beach --team allies --class lieutenant --weapon sten --out /tmp/rtcw/beach
 ```
 
 The script runs a hidden window (`--show` to see it) with sound off (`--sound` turns it on), with
@@ -147,6 +166,13 @@ view is drawn and no menu or console is up, then:
 5. runs `setpos` again and, with `--pause`, freezes the world 3 frames later (`agent_pause 1`)
 6. measures `--bench` frames (default 60), captures the screenshot, optionally `savegame --save`,
    and quits
+
+With `--mp` it runs `./wolfmp` instead: `devmap <map>` (a listen server, `g_gametype` 5), sets the
+limbo cvars `mp_team`/`mp_playerType`/`mp_weapon` and `agent_team` so the player joins `--team`
+(axis/allies) as `--class` (soldier/medic/engineer/lieutenant) with `--weapon` as spawn weapon
+(mp40 thompson sten mauser sniperrifle panzerfaust venom flamethrower; others are given), with
+`g_redlimbotime`/`g_bluelimbotime` 1000 (spawn after 1 s) and `g_warmup 0`. The JSON's `state` has
+`team` (1 axis, 2 allies, 3 spectator) and `class` instead of `skill`. `--save/--load` are SP only.
 
 Outputs: `<out>.png` (native engine resolution, gamma corrected like the `screenshot` command),
 `<out>.json` and `<out>.log` (engine output). The JSON is also printed to stdout. Exit code 0 means
@@ -201,7 +227,8 @@ JSON fields:
 | `agent_pause [0\|1]` | Freeze the world: sets `cl_paused` (what the in-game menus do). |
 | `agent_key <key>` | Press and release a key (key names as for `bind`: `MOUSE1`, `ESCAPE`, `SPACE`, ...). |
 | `agent_quit` | Exit immediately: no `wolfconfig.cfg` write. |
-| `+set agent_pregame 1` | Start the level as soon as the single player briefing screen shows (`UIMENU_PREGAME`): `fade`, `g_playerstart 1`, close the menus, as its arrow button's `uiScript playerstart` does. |
+| `+set agent_team "<args>"` | MP only: when the limbo menu shows for a spectator, run `team <args>` (e.g. `r 0 3 0 0`: axis, soldier, MP40; `game/g_cmds.c:Cmd_Team_f`) until the team is joined, then close the menu. |
+| `+set agent_pregame 1` | SP only: start the level as soon as the single player briefing screen shows (`UIMENU_PREGAME`): `fade`, `g_playerstart 1`, close the menus, as its arrow button's `uiScript playerstart` does. |
 | `+set vid_hidden 1` | Create the window hidden; rendering and capture still work; hardware gamma is not applied. |
 
 Vanilla commands that are useful here: `god`, `notarget`, `noclip`, `give <item>|all|weapons|ammo|health`,
@@ -290,6 +317,38 @@ Vanilla behaviour kept on purpose (worked around in the tooling, not fixed):
   `+loadgame` followed by more startup commands runs them into one line (agentshot delays it).
 - `WARNING: tess.xyz not 16 byte aligned` at startup (`tr_init.c:R_Init` checks the alignment of
   the global `tess`; only a warning).
+
+### Multiplayer (RTCW-MP)
+
+The MP tree got the same platform layer, tooling and 64-bit edits as SP (the shared code is nearly
+identical; the edits carry the same `SDL port` comments). MP-specific:
+- `src/sdl/sys_sdl.c` (from MP's `unix/unix_main.c`): module names `<name>.mp.<arch>.so`
+  (`Sys_GetDLLName`). The client block of `Sys_LoadDll` that checks the version of a module in
+  fs_homepath (deleting it on a mismatch) and extracts cgame/ui from `mp_bin.pk3` for pure servers
+  is compiled out: no pak has modules for these CPUs, and fs_homepath is the install directory, so
+  it would delete the modules built from this source.
+- `server/sv_init.c`: `sv_pure` defaults to 0 (was 1). A pure server requires the client's cgame/ui
+  to come from `mp_bin.pk3` (`sv_client.c:SV_VerifyPaks_f`), so every client, even the local one,
+  was kicked as unpure. `+set sv_pure 1` restores it (and kicks you).
+- `qcommon/qcommon.h`: the `SYS_DLLNAME_*` names (used only by that pure check) are also defined
+  for macOS (they were Linux / Mac OS 9 only: `#error unknown OS`).
+- `renderer/qgl.h` + `src/sdl/sdl_qgl_linked.h`: MP's `renderer/qgl_linked.h` is empty, so the SP
+  release's (same renderer) is used.
+- `renderer/tr_shader.c:FixRenderCommandList` stops at the end of the frame's commands
+  (`cmdList->used`): `RC_END_OF_LIST` is only written when the frame is issued, so registering a
+  shader mid-frame (the HUD's `CG_DrawPlayerAmmoValue`) walked into the previous frame's bytes and
+  took two floats for the drawSurfs pointer: a crash in ~40% of MP starts. Not in SP's renderer.
+- `ui/ui_main.c:_UI_Init`: if `ui_mp/ingame.txt` doesn't load the "main" menu (the 1.0 paks; the
+  1.41 code expects the patch's paks), `uiInfo.inGameLoad` is set so `UIMENU_MAIN` loads
+  `ui_mp/menus.txt` (`UI_LoadNonIngame`, otherwise dead code). Without it the main menu was black.
+- `game/bg_animation.c:BG_GetConditionValue` casts the address of an `int[2]` with `(intptr_t)`
+  (vanilla reads the truncated address there; kept).
+- `src/sdl/sdl_input.c` always defines `in_subframe` (MP's `unix_shared.c` references it on macOS).
+- `client/cl_main.c` (SP and MP): `startMultiplayer` / `startSingleplayer` run `./wolfmp` /
+  `./wolfsp` (were `WolfMP.exe`, `./wolf.x86`, ...).
+- Not built: the dedicated server (`Conscript-dedicated`) and `mp_bin.pk3` packing. The auto-update,
+  master server and CD key authorization code is built unchanged and untested (it needs id's
+  servers). Tested: local listen servers (`devmap`).
 
 ## Where things are
 

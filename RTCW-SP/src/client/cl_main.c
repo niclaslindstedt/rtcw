@@ -2402,7 +2402,9 @@ void CL_ClientDamageCommand( void ) {
 
 // NERVE - SMF
 void CL_startMultiplayer_f( void ) {
-#ifdef __MACOS__    //DAJ
+#if defined( USE_SDL )  // SDL port: the executables are built next to each other
+	Sys_StartProcess( "./wolfmp", qtrue );
+#elif defined( __MACOS__ )    //DAJ
 	Sys_StartProcess( "Wolfenstein MP", qtrue );
 #elif defined( __linux__ )
 	Sys_StartProcess( "./wolf.x86", qtrue );

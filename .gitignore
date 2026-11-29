@@ -13,6 +13,7 @@ rtcwkey
 # Build output
 build-*/
 /wolfsp
+/wolfmp
 *.so
 *.dylib
 *.log

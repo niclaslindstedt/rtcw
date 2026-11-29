@@ -2727,7 +2727,9 @@ void CL_ClientDamageCommand( void ) {
 
 // NERVE - SMF
 void CL_startSingleplayer_f( void ) {
-#if defined( __linux__ )
+#if defined( USE_SDL )  // SDL port: the executables are built next to each other
+	Sys_StartProcess( "./wolfsp", qtrue );
+#elif defined( __linux__ )
 	Sys_StartProcess( "./wolfsp.x86", qtrue );
 #else
 	Sys_StartProcess( "WolfSP.exe", qtrue );

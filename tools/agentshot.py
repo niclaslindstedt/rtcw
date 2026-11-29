@@ -1,6 +1,7 @@
 #!/usr/bin/env python3.12
-"""agentshot.py -- drive vanilla Return to Castle Wolfenstein (single player) from scripts: load a
-map, place the player, pick a weapon, take a screenshot and collect fps / renderer statistics.
+"""agentshot.py -- drive vanilla Return to Castle Wolfenstein (single player, or multiplayer with --mp)
+from scripts: load a map, place the player, pick a weapon, take a screenshot and collect fps /
+renderer statistics.
 Same interface as the Quake 1-3 tools (../quake, ../quake2, ../quake3: tools/agentshot.py).
 
 Examples
@@ -10,6 +11,7 @@ Examples
   tools/agentshot.py --map village1 --width 1280 --height 720 --nohud --cmd "cg_drawGun 0" --out /tmp/x
   tools/agentshot.py --map escape1 --no-notarget --settle 600 --out /tmp/fight   # let the guards react
   tools/agentshot.py --demo mydemo --out /tmp/d        # timedemo of main/demos/mydemo.dm_* (none ship)
+  tools/agentshot.py --mp --map mp_beach --team allies --class medic --out /tmp/beach   # multiplayer
 
 Headless Linux: run under a virtual X server, e.g. xvfb-run -a tools/agentshot.py ... (Mesa llvmpipe).
 
@@ -29,7 +31,8 @@ import threading
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ENGINE = os.path.join(ROOT, "wolfsp")
+ENGINE_SP = os.path.join(ROOT, "wolfsp")
+ENGINE_MP = os.path.join(ROOT, "wolfmp")
 AGENT_DIR = os.path.join(ROOT, "main", "agent")   # cfg scratch files (exec'd as agent/*.cfg)
 MODULE_SUFFIX = {"arm64": "arm64", "aarch64": "aarch64"}.get(os.uname().machine, "x86_64")
 
@@ -54,6 +57,31 @@ WEAPONS = {
     "akimbo": ("Dual Colts", 20),
     "dynamite": ("Dynamite Weapon", 22),
 }
+# multiplayer (RTCW-MP game/bg_public.h:weapon_t, bg_misc.c:bg_itemlist)
+WEAPONS_MP = {
+    "knife": ("Knife", 1),
+    "luger": ("Luger", 2),
+    "mp40": ("MP40", 3),
+    "mauser": ("Mauser Rifle", 4),
+    "grenade": ("Grenade", 6),
+    "panzerfaust": ("Panzerfaust", 7),
+    "venom": ("Venom", 8),
+    "flamethrower": ("Flamethrower", 9),
+    "colt": ("Colt", 13),
+    "thompson": ("Thompson", 14),
+    "pineapple": ("Pineapple", 17),
+    "sniperrifle": ("Sniper Scope", 19),
+    "sten": ("Sten", 25),
+    "dynamite": ("Dynamite Weapon", 32),
+}
+# team <r|b> <class> <weapon> <pistol> <grenade> (game/g_cmds.c:Cmd_Team_f, SetWolfData)
+# The class and the spawn weapon also come from the cgame cvars mp_team / mp_playerType / mp_weapon
+# (cg_view.c:CG_GetMPSetupValue, sent with every usercmd; g_client.c:SetWolfUserVars), so both are set.
+MP_TEAMS = {"axis": ("r", 0, 3), "allies": ("b", 1, 4)}   # team letter, mp_team, default weapon (MP40 / Thompson)
+MP_CLASSES = {"soldier": 0, "medic": 1, "engineer": 2, "lieutenant": 3}
+# spawn weapon codes (g_client.c:SetWolfSpawnWeapons): soldiers get any, lieutenants 3-5
+MP_SPAWN_WEAPONS = {"mp40": 3, "thompson": 4, "sten": 5, "mauser": 6, "sniperrifle": 6, "panzerfaust": 8,
+                    "venom": 9, "flamethrower": 10}
 WEAPON_ALIASES = {"k": "knife", "mauserrifle": "mauser", "rifle": "mauser", "panzer": "panzerfaust",
                   "pf": "panzerfaust", "flame": "flamethrower", "ft": "flamethrower", "tommy": "thompson",
                   "sniper": "sniperrifle", "scope": "sniperrifle", "dualcolts": "akimbo",
@@ -62,7 +90,13 @@ WEAPON_ALIASES = {"k": "knife", "mauserrifle": "mauser", "rifle": "mauser", "pan
 
 def parse_args():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--map", help="map to load, e.g. escape1, castle, village1, forest, xlabs, end")
+    p.add_argument("--map", help="map to load, e.g. escape1, castle, village1, forest, xlabs, end "
+                                 "(--mp: mp_beach, mp_assault, mp_base, mp_castle, mp_depot, mp_destruction, "
+                                 "mp_sub, mp_village)")
+    p.add_argument("--mp", action="store_true", help="multiplayer: run ./wolfmp, join a team (devmap, a listen server)")
+    p.add_argument("--team", choices=sorted(MP_TEAMS), default="axis", help="--mp: team to join (default axis)")
+    p.add_argument("--class", dest="pclass", choices=sorted(MP_CLASSES), default="soldier",
+                   help="--mp: player class (default soldier)")
     p.add_argument("--demo", help="run a timedemo instead (e.g. four) and report fps")
     p.add_argument("--pos", nargs=3, type=float, metavar=("X", "Y", "Z"), help="player origin")
     p.add_argument("--angles", nargs=3, type=float, metavar=("PITCH", "YAW", "ROLL"), help="view angles")
@@ -93,22 +127,27 @@ def parse_args():
     a = p.parse_args()
     if not a.map and not a.demo and not a.load:
         p.error("--map, --load or --demo is required")
+    if a.mp and (a.load or a.save):
+        p.error("--load/--save are single player only")
     if a.angles and not a.pos:
         p.error("--angles requires --pos")
     return a
 
 
-def weapon_cmds(name):
+def weapon_cmds(name, mp=False):
     if name is None:
         return []
+    table = WEAPONS_MP if mp else WEAPONS
     key = name.lower().replace(" ", "").replace("-", "")
     if key.isdigit():
         n = int(key)
-        key = next((k for k, v in WEAPONS.items() if v[1] == n), key)
+        key = next((k for k, v in table.items() if v[1] == n), key)
     key = WEAPON_ALIASES.get(key, key)
-    if key not in WEAPONS:
-        sys.exit(f"unknown weapon {name!r}; choose from {', '.join(WEAPONS)}")
-    item, num = WEAPONS[key]
+    if key not in table:
+        key = next((k for k, v in table.items() if v[0].lower().replace(" ", "") == key), key)
+    if key not in table:
+        sys.exit(f"unknown weapon {name!r}; choose from {', '.join(table)}")
+    item, num = table[key]
     return [f"give {item}", "give ammo", f"weapon {num}"]
 
 
@@ -118,10 +157,13 @@ def write_cfg(name, lines):
 
 
 def run(args):
-    if not os.path.exists(ENGINE) or not os.path.exists(os.path.join(ROOT, "main", f"qagame{MODULE_SUFFIX}.so")):
-        subprocess.run(["make", "-s", "-C", ROOT], check=True)
-    if not os.path.exists(os.path.join(ROOT, "main", "pak0.pk3")):
-        sys.exit("main/pak0.pk3 missing: run 'make data'")
+    engine = ENGINE_MP if args.mp else ENGINE_SP
+    module = f"qagame.mp.{MODULE_SUFFIX}.so" if args.mp else f"qagame{MODULE_SUFFIX}.so"
+    if not os.path.exists(engine) or not os.path.exists(os.path.join(ROOT, "main", module)):
+        subprocess.run(["make", "-s", "-C", ROOT, "mp" if args.mp else "sp"], check=True)
+    pak = "mp_pak0.pk3" if args.mp else "pak0.pk3"
+    if not os.path.exists(os.path.join(ROOT, "main", pak)):
+        sys.exit(f"main/{pak} missing: run 'make data'")
     os.makedirs(AGENT_DIR, exist_ok=True)
     out = os.path.abspath(args.out)
     os.makedirs(os.path.dirname(out), exist_ok=True)
@@ -139,7 +181,7 @@ def run(args):
     # single player "click to begin" screen.
     home = os.path.join(AGENT_DIR, "home")
     os.makedirs(home, exist_ok=True)
-    cmdline = [ENGINE, "+safe", "+set", "fs_homepath", home, "+set", "ttycon", "0", "+set", "com_introplayed", "1", "+set", "agent_pregame", "1",
+    cmdline = [engine, "+safe", "+set", "fs_homepath", home, "+set", "ttycon", "0", "+set", "com_introplayed", "1", "+set", "agent_pregame", "1",
                "+set", "r_fullscreen", "0" if (args.windowed or args.show) else "1",
                "+set", "r_mode", "-1", "+set", "r_customwidth", str(args.width),
                "+set", "r_customheight", str(height), "+set", "r_swapInterval", "0",
@@ -162,7 +204,12 @@ def run(args):
             setup.append("god")
         if not args.no_notarget:
             setup.append("notarget")
-        setup += weapon_cmds(args.weapon)
+        mp_weapon = None
+        if args.mp and args.weapon:
+            key = WEAPON_ALIASES.get(args.weapon.lower(), args.weapon.lower())
+            mp_weapon = MP_SPAWN_WEAPONS.get(key)
+        if mp_weapon is None:
+            setup += weapon_cmds(args.weapon, args.mp)
         if args.fov:
             setup.append(f"cg_fov {args.fov}")
         if args.nohud:
@@ -202,7 +249,18 @@ def run(args):
 
         if args.skill is not None:
             cmdline += ["+set", "g_gameskill", str(args.skill)]
-        if args.load:
+        if args.mp:
+            # join a team from the limbo menu (agent_team, src/sdl/agent.c), spawn after 1 s
+            # instead of the 30 s reinforcement wave, no warmup
+            letter, mp_team, weapon = MP_TEAMS[args.team]
+            weapon = mp_weapon or weapon
+            pclass = MP_CLASSES[args.pclass]
+            cmdline += ["+set", "agent_team", f"{letter} {pclass} {weapon} 0 0",
+                        "+set", "mp_team", str(mp_team), "+set", "mp_playerType", str(pclass),
+                        "+set", "mp_weapon", str(weapon),
+                        "+set", "g_redlimbotime", "1000", "+set", "g_bluelimbotime", "1000",
+                        "+set", "g_warmup", "0", "+devmap", args.map]
+        elif args.load:
             # loadgame reads the map name from the savegame and runs "spdevmap save/<name>.svg"
             # (with sv_cheats 1). It appends that command without a newline
             # (server/sv_ccmds.c:SV_LoadGame_f), so run it from a frame where nothing follows it

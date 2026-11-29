@@ -46,9 +46,9 @@ jobs:
 
       - name: Check outputs
         run: |
-          ls -l wolfsp main/qagame*.so main/cgame*.so main/ui*.so
-          file wolfsp main/*.so
-          nm -D main/qagame*.so 2>/dev/null | grep -w vmMain || nm -g main/qagame*.so | grep -w _vmMain
+          ls -l wolfsp wolfmp main/qagame*.so main/cgame*.so main/ui*.so
+          file wolfsp wolfmp main/*.so
+          for m in main/*.so; do nm -D $m 2>/dev/null | grep -w vmMain || nm -g $m | grep -w _vmMain; done
 
       - name: Agent tool help
         run: |
