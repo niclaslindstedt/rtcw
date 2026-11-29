@@ -1,0 +1,219 @@
+# Makefile.sdl -- SDL2 build of the Return to Castle Wolfenstein single player GPL source
+# for macOS and Linux.  NOT part of id's release (their unix build used cons:
+# src/unix/Conscript-*, Construct).
+#
+#   make -f Makefile.sdl                 engine (build-<os>/wolfsp) and the game modules
+#   make -f Makefile.sdl install INSTALLDIR=..
+#                                        copy wolfsp and main/{qagame,cgame,ui}<arch>.so to INSTALLDIR
+#
+# RTCW runs its game modules (qagame, cgame, ui) as native shared libraries
+# (id shipped qagamex86.dll / qagamei386.so ...; there are no QVMs for Wolf).
+# They are built here for the host CPU from src/game, src/botai, src/cgame and
+# src/ui, and loaded from main/ by src/sdl/sys_sdl.c:Sys_LoadDll.
+
+UNAME_S := $(shell uname -s)
+UNAME_M := $(shell uname -m)
+ifeq ($(UNAME_S),Darwin)
+  PLATFORM = darwin
+else
+  PLATFORM = linux
+endif
+# module file suffix, as sys_sdl.c:Sys_LoadDll builds it (ARCH_STRING)
+ifeq ($(UNAME_M),arm64)
+  ARCH = arm64
+else ifeq ($(UNAME_M),aarch64)
+  ARCH = aarch64
+else
+  ARCH = x86_64
+endif
+
+B          ?= build-$(PLATFORM)
+INSTALLDIR ?= .
+CC         ?= cc
+CXX        ?= c++
+ifeq ($(origin CC),default)
+  CC = cc
+endif
+ifeq ($(origin CXX),default)
+  CXX = c++
+endif
+PKG_CONFIG ?= pkg-config
+
+SRC = src
+
+SDL_CFLAGS := $(shell sdl2-config --cflags)
+SDL_LIBS   := $(shell sdl2-config --libs)
+ZLIB_CFLAGS := $(shell $(PKG_CONFIG) --cflags zlib 2>/dev/null)
+ZLIB_LIBS   := $(shell $(PKG_CONFIG) --libs zlib 2>/dev/null || echo -lz)
+
+# -fsigned-char:        as id built it (src/unix/Construct); char is unsigned on arm64
+# -fno-strict-aliasing: id's code type-puns freely (floats as ints, ...)
+# -ffp-contract=off:    no fused multiply-add, like the original x87/SSE code
+# -fgnu89-inline:       id's "inline" functions follow the old gcc semantics
+# -DNDEBUG:             release build, as id shipped it
+OPT      ?= -O2 -g
+WARN     = -Wall -Wno-unused -Wno-unused-parameter -Wno-sign-compare -Wno-missing-braces \
+           -Wno-parentheses -Wno-pointer-sign -Wno-char-subscripts -Wno-format \
+           -Wno-dangling-else -Wno-unused-result -Wno-strict-prototypes -Wno-deprecated-non-prototype \
+           -Wno-unknown-warning-option -Wno-misleading-indentation -Wno-comment \
+           -Wno-implicit-int -Wno-pointer-bool-conversion -Wno-tautological-compare \
+           -Wno-switch -Wno-unused-value -Wno-empty-body -Wno-self-assign \
+           -Wno-unknown-pragmas -Wno-array-bounds -Wno-format-security -Wno-stringop-overflow \
+           -Wno-constant-conversion -Wno-shift-negative-value -Wno-logical-not-parentheses \
+           -Wno-enum-conversion -Wno-incompatible-pointer-types-discards-qualifiers \
+           -Wno-address -Wno-uninitialized -Wno-maybe-uninitialized \
+           -Werror=implicit-function-declaration -Werror=int-conversion \
+           -Werror=return-type -Werror=pointer-to-int-cast -Werror=int-to-pointer-cast
+COMMON_CFLAGS = $(OPT) -std=gnu99 -fgnu89-inline -fno-common -fsigned-char -DNDEBUG -fno-strict-aliasing \
+                -ffp-contract=off $(WARN)
+
+ifeq ($(PLATFORM),darwin)
+  COMMON_CFLAGS += -DGL_SILENCE_DEPRECATION -Wno-deprecated-declarations
+  GL_LIBS = -framework OpenGL
+  SHLIB_LDFLAGS = -dynamiclib
+else
+  GL_LIBS = -lGL
+  SHLIB_LDFLAGS = -shared -Wl,--no-undefined
+  ifneq ($(findstring gcc,$(CC)),)
+    # gcc has no separate warning for id's char ** -> const char ** assignments
+    COMMON_CFLAGS += -Wno-incompatible-pointer-types -Wno-error=incompatible-pointer-types
+  endif
+endif
+
+BASE_CFLAGS = $(COMMON_CFLAGS) -DUSE_SDL -DARCH_STRING=\"$(ARCH)\" $(SDL_CFLAGS) $(ZLIB_CFLAGS)
+LIBS = $(SDL_LIBS) $(GL_LIBS) $(ZLIB_LIBS) -lm -ldl -lpthread
+
+# ---------------------------------------------------------------------------
+# engine (file lists from src/unix/Conscript-client)
+
+RENDERER = tr_animation tr_backend tr_bsp tr_cmds tr_cmesh tr_curve tr_flares tr_font tr_image \
+           tr_init tr_light tr_main tr_marks tr_mesh tr_model tr_noise tr_scene tr_shade \
+           tr_shade_calc tr_shader tr_shadows tr_sky tr_surface tr_world
+CLIENT   = cl_cgame cl_cin cl_console cl_input cl_keys cl_main cl_net_chan cl_parse cl_scrn cl_ui \
+           snd_adpcm snd_dma snd_mem snd_mix snd_wavelet
+QCOMMON  = cm_load cm_patch cm_polylib cm_test cm_trace cmd common cvar files md4 msg net_chan \
+           huffman unzip vm vm_interpreted
+SERVER   = sv_bot sv_ccmds sv_client sv_game sv_init sv_main sv_net_chan sv_snapshot sv_world
+BOTLIB   = be_aas_bspq3 be_aas_cluster be_aas_debug be_aas_entity be_aas_file be_aas_main \
+           be_aas_move be_aas_optimize be_aas_reach be_aas_route be_aas_routealt be_aas_routetable \
+           be_aas_sample be_ai_char be_ai_chat be_ai_gen be_ai_goal be_ai_move be_ai_weap \
+           be_ai_weight be_ea be_interface l_crc l_libvar l_log l_memory l_precomp l_script l_struct
+JPEG     = jcapimin jchuff jcinit jccoefct jccolor jfdctflt jcdctmgr jcphuff jcmainct jcmarker \
+           jcmaster jcomapi jcparam jcprepct jcsample jdapimin jdapistd jdatasrc jdcoefct jdcolor \
+           jddctmgr jdhuff jdinput jdmainct jdmarker jdmaster jdpostct jdsample jdtrans jerror \
+           jidctflt jmemmgr jmemnobs jutils
+SPLINES  = math_angles math_matrix math_quaternion math_vector q_parse q_shared splines util_str
+UNIX     = unix_shared unix_net
+ifeq ($(PLATFORM),linux)
+  UNIX  += linux_common
+endif
+SDL      = sys_sdl sdl_glimp sdl_input sdl_snd sdl_qgl vm_none agent agent_ref agent_sv
+
+ENGINE_OBJS = $(B)/engine/game/q_shared.o $(B)/engine/game/q_math.o \
+              $(RENDERER:%=$(B)/engine/renderer/%.o) $(CLIENT:%=$(B)/engine/client/%.o) \
+              $(QCOMMON:%=$(B)/engine/qcommon/%.o) $(SERVER:%=$(B)/engine/server/%.o) \
+              $(UNIX:%=$(B)/engine/unix/%.o) $(SDL:%=$(B)/engine/sdl/%.o)
+# static libraries as in Conscript-client (only the referenced members are linked)
+ENGINE_LIBS = $(B)/engine/botlib.a $(B)/engine/jpeglib.a $(B)/engine/splines.a
+ENGINE_ALL  = $(ENGINE_OBJS) $(BOTLIB:%=$(B)/engine/botlib/%.o) $(JPEG:%=$(B)/engine/jpeg-6/%.o) \
+              $(SPLINES:%=$(B)/engine/splines/%.o)
+
+$(B)/engine/botlib.a: $(BOTLIB:%=$(B)/engine/botlib/%.o)
+$(B)/engine/jpeglib.a: $(JPEG:%=$(B)/engine/jpeg-6/%.o)
+$(B)/engine/splines.a: $(SPLINES:%=$(B)/engine/splines/%.o)
+$(B)/engine/%.a:
+	@rm -f $@
+	@ar rcs $@ $^
+
+$(B)/engine/botlib/%.o: CFLAGS_EXTRA = -DBOTLIB
+
+$(B)/engine/%.o: $(SRC)/%.c
+	@mkdir -p $(dir $@)
+	@echo "  CC      $<"
+	@$(CC) $(BASE_CFLAGS) $(CFLAGS_EXTRA) -MMD -c -o $@ $<
+
+$(B)/engine/splines/%.o: $(SRC)/splines/%.cpp
+	@mkdir -p $(dir $@)
+	@echo "  CXX     $<"
+	@$(CXX) $(OPT) -DNDEBUG -DUSE_SDL -fsigned-char -fno-strict-aliasing -ffp-contract=off -w -MMD -c -o $@ $<
+
+$(B)/wolfsp: $(ENGINE_OBJS) $(ENGINE_LIBS)
+	@echo "  LINK    $@"
+	@$(CXX) -o $@ $(ENGINE_OBJS) $(ENGINE_LIBS) $(LIBS)
+
+# ---------------------------------------------------------------------------
+# game modules (file lists from src/unix/Conscript-game, Conscript-cgame, Conscript-ui).
+# game/g_funcs.h and g_func_decs.h (the save game function table) are generated by
+# id's extractfuncs; the generated files are part of the GPL release and used as they are.
+
+GAME_SRC  = game/ai_cast game/ai_cast_characters game/ai_cast_debug game/ai_cast_events \
+            game/ai_cast_fight game/ai_cast_func_attack game/ai_cast_func_boss1 game/ai_cast_funcs \
+            game/ai_cast_script game/ai_cast_script_actions game/ai_cast_script_ents \
+            game/ai_cast_sight game/ai_cast_think botai/ai_chat botai/ai_cmd botai/ai_dmnet \
+            botai/ai_dmq3 botai/ai_main botai/ai_team game/bg_animation game/bg_misc game/bg_pmove \
+            game/bg_slidemove game/g_active game/g_alarm game/g_bot game/g_client game/g_cmds \
+            game/g_combat game/g_items game/g_main game/g_mem game/g_misc game/g_missile \
+            game/g_mover game/g_props game/g_save game/g_script game/g_script_actions \
+            game/g_session game/g_spawn game/g_svcmds game/g_syscalls game/g_target game/g_team \
+            game/g_tramcar game/g_trigger game/g_utils game/g_weapon game/q_math game/q_shared
+CGAME_SRC = game/bg_animation game/bg_misc game/bg_pmove game/bg_slidemove cgame/cg_consolecmds \
+            cgame/cg_draw cgame/cg_drawtools cgame/cg_effects cgame/cg_ents cgame/cg_event \
+            cgame/cg_flamethrower cgame/cg_info cgame/cg_localents cgame/cg_main cgame/cg_marks \
+            cgame/cg_newDraw cgame/cg_particles cgame/cg_players cgame/cg_playerstate \
+            cgame/cg_predict cgame/cg_scoreboard cgame/cg_servercmds cgame/cg_snapshot \
+            cgame/cg_sound cgame/cg_syscalls cgame/cg_trails cgame/cg_view cgame/cg_weapons \
+            game/q_math game/q_shared ui/ui_shared
+UI_SRC    = game/bg_misc game/q_math game/q_shared ui/ui_atoms ui/ui_gameinfo ui/ui_main \
+            ui/ui_players ui/ui_shared ui/ui_syscalls ui/ui_util
+
+MOD_CFLAGS = $(COMMON_CFLAGS) -fPIC
+
+$(B)/qagame/%.o: $(SRC)/%.c
+	@mkdir -p $(dir $@)
+	@echo "  CC      $< (qagame)"
+	@$(CC) $(MOD_CFLAGS) -DGAMEDLL -MMD -c -o $@ $<
+$(B)/cgame/%.o: $(SRC)/%.c
+	@mkdir -p $(dir $@)
+	@echo "  CC      $< (cgame)"
+	@$(CC) $(MOD_CFLAGS) -DCGAMEDLL -MMD -c -o $@ $<
+$(B)/ui/%.o: $(SRC)/%.c
+	@mkdir -p $(dir $@)
+	@echo "  CC      $< (ui)"
+	@$(CC) $(MOD_CFLAGS) -MMD -c -o $@ $<
+
+GAME_OBJS  = $(GAME_SRC:%=$(B)/qagame/%.o)
+CGAME_OBJS = $(CGAME_SRC:%=$(B)/cgame/%.o)
+UI_OBJS    = $(UI_SRC:%=$(B)/ui/%.o)
+
+$(B)/main/qagame$(ARCH).so: $(GAME_OBJS)
+	@mkdir -p $(dir $@)
+	@echo "  LINK    $@"
+	@$(CC) $(SHLIB_LDFLAGS) -o $@ $^ -lm
+$(B)/main/cgame$(ARCH).so: $(CGAME_OBJS)
+	@mkdir -p $(dir $@)
+	@echo "  LINK    $@"
+	@$(CC) $(SHLIB_LDFLAGS) -o $@ $^ -lm
+$(B)/main/ui$(ARCH).so: $(UI_OBJS)
+	@mkdir -p $(dir $@)
+	@echo "  LINK    $@"
+	@$(CC) $(SHLIB_LDFLAGS) -o $@ $^ -lm
+
+MODULES = $(B)/main/qagame$(ARCH).so $(B)/main/cgame$(ARCH).so $(B)/main/ui$(ARCH).so
+
+# ---------------------------------------------------------------------------
+
+all: $(B)/wolfsp $(MODULES)
+
+install: all
+	@mkdir -p $(INSTALLDIR)/main
+	@cp $(B)/wolfsp $(INSTALLDIR)/wolfsp
+	@cp $(MODULES) $(INSTALLDIR)/main/
+
+clean:
+	rm -rf $(B)
+
+.PHONY: all install clean
+.DEFAULT_GOAL := all
+.SECONDARY:
+
+-include $(ENGINE_ALL:.o=.d) $(GAME_OBJS:.o=.d) $(CGAME_OBJS:.o=.d) $(UI_OBJS:.o=.d)

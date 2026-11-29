@@ -1,0 +1,56 @@
+# Compile-only check on Linux and macOS. No game data is used (or ever
+# allowed in this repository), so nothing is run beyond the tool's --help.
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            cc: gcc
+            cxx: g++
+          - os: ubuntu-latest
+            cc: clang
+            cxx: clang++
+          - os: ubuntu-24.04-arm
+            cc: gcc
+            cxx: g++
+          - os: macos-latest
+            cc: clang
+            cxx: clang++
+    runs-on: ${{ matrix.os }}
+    name: ${{ matrix.os }} (${{ matrix.cc }})
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang libsdl2-dev zlib1g-dev libgl-dev
+
+      - name: Install dependencies (macOS)
+        if: runner.os == 'macOS'
+        run: brew install sdl2 pkg-config
+
+      - name: Build
+        run: make CC=${{ matrix.cc }} CXX=${{ matrix.cxx }}
+
+      - name: Check outputs
+        run: |
+          ls -l wolfsp main/qagame*.so main/cgame*.so main/ui*.so
+          file wolfsp main/*.so
+          nm -D main/qagame*.so 2>/dev/null | grep -w vmMain || nm -g main/qagame*.so | grep -w _vmMain
+
+      - name: Agent tool help
+        run: |
+          python3 tools/agentshot.py -h
+          python3 tools/extract_data.py -h

@@ -1,0 +1,312 @@
+# Return to Castle Wolfenstein (single player) — vanilla reference
+
+## Purpose
+
+This directory is a **reference copy of the original Return to Castle Wolfenstein single player game
+(2001; id Software / Gray Matter / Nerve; GPL source release of SP 1.41, 2010)**. Use it to check
+how the original game does things, and how it looks and behaves: engine, renderer, shaders, game
+logic (weapons, AI casts and their scripts, movement, save games), cgame (HUD, effects,
+prediction), the menus, file formats. Its value depends on it staying vanilla:
+
+- **Do not "improve" the engine or the game code.** No gameplay or bug fixes, no renderer upgrades,
+  no new features, no modernised defaults. Answer "how does RTCW do X" from the code as id wrote it.
+- The only acceptable changes are those needed to compile and run on modern macOS and Linux:
+  platform layer, 64-bit correctness, compiler fixes. Keep them minimal and comment them
+  (`// SDL port: ...`). Add any new deviation to the list below.
+- When you cite behavior, cite file and function (e.g. `RTCW-SP/src/game/g_weapon.c:Weapon_Knife`).
+
+Siblings with the same layout and tooling: `../quake`, `../quake2`, `../quake3`.
+
+## Layout
+
+```
+rtcw/
+  Makefile           make / make data / make run / make clean  (wraps RTCW-SP/Makefile.sdl)
+  run.sh             starts ./wolfsp (builds first if missing); extra args are passed through
+  tools/agentshot.py automation: place player, screenshot, fps/render stats (see Agent tooling)
+  tools/extract_data.py  `make data`: copies the game data from an install, or unpacks it from the CD image
+  .github/workflows/build.yml  CI: compile on Linux (gcc, clang, x86_64 + aarch64) and macOS; no game data
+  wolfsp             built engine executable (renderer, client, server, botlib in one binary)
+  main/              game data and the built game modules: local only, git-ignored, NEVER commit or publish
+    pak0.pk3 sp_pak1.pk3 sp_pak2.pk3   id's single player paks (from make data)
+    mp_pak0-2.pk3    the multiplayer paks (the SP engine doesn't load mp_*; copied as the installer does)
+    qagame<arch>.so cgame<arch>.so ui<arch>.so   built: the game modules from this source
+    rtcwkey          the installer's CD key file (SP never asks for a key)
+    wolfconfig.cfg   written by the game (your settings); save/ (savegames), screenshots/
+    agent/           scratch cfgs and home dir of tools/agentshot.py
+  RTCW-SP/           source of https://github.com/id-Software/RTCW-SP (commit 70951bc) + SDL2 port
+    Makefile.sdl     build file for this port (detects Darwin/Linux); output in RTCW-SP/build-darwin/
+                     or build-linux/
+    src/sdl/         new SDL2 platform layer (macOS and Linux) and agent commands (all new code lives here)
+    src/client/ server/ qcommon/ renderer/ botlib/ splines/ jpeg-6/   engine
+    src/game/ botai/ cgame/ ui/   game modules (qagame, cgame, ui), built as native shared libraries
+    src/unix/        id's Linux platform layer (reference; unix_shared.c, unix_net.c and, on Linux,
+                     linux_common.c are compiled; unix_main.c was the starting point of sdl/sys_sdl.c)
+    src/win32/ macosx/ bspc/ extractfuncs/ ft2/ idLib/   id's other platform layers and tools: not built
+    main/ui/menudef.h   id's menu definitions header (the .menu files themselves are in the paks)
+```
+
+## Game data (never committed)
+
+The repository contains **source code only**. Paks, the CD key file, the built binaries and
+everything the game writes (wolfconfig.cfg, savegames, demos, screenshots, logs) are git-ignored
+(`.gitignore` ignores the whole top-level `main/`, `*.pk3`, `*.iso`, `rtcwkey`). Never add them, not
+even with `git add -f`. Check `git status` before committing. To set up a checkout:
+
+```
+make data                              # GAMEDIR defaults to ~/Games/rtcw
+make data GAMEDIR=/path/to/RCWUSA.iso  # the CD image, an install directory, or a dir holding either
+```
+
+On this machine `~/Games/rtcw` holds only the retail CD image `RCWUSA.iso` (US, version 1.0). Its
+files are inside a Wise installer (`Setup/Setup.exe`); `tools/extract_data.py` unpacks them without
+running it: it reads the ISO 9660 directory, inflates the installer's deflate streams and names
+them by matching each stream's CRC-32 with the WiseScript's install entries. That takes ~3 s and
+writes what the installer puts in `Main/`. From an installed game it copies `Main/*.pk3` instead.
+
+The GPL source is SP 1.41; the retail CD is 1.0 (no `sp_pak3.pk3`/`sp_pak4.pk3` from the
+patches). Everything tested so far works with the 1.0 paks: menus, all 25 campaign maps, save/load.
+
+Without the full game (e.g. in the cloud or CI) there is nothing to run. CI only compiles.
+
+## Build and run
+
+macOS: Homebrew `sdl2` (and `pkg-config`; zlib is in the SDK). Linux (Debian/Ubuntu; x86_64 and
+aarch64, gcc or clang):
+
+```
+sudo apt install build-essential libsdl2-dev zlib1g-dev libgl-dev
+```
+
+```
+make                                   # build ./wolfsp and main/{qagame,cgame,ui}<arch>.so
+make CC=gcc CXX=g++                    # pick the compiler (Linux: gcc or clang)
+make run                               # build if needed, then play (fails if main/pak0.pk3 is missing)
+make run ARGS="+set r_fullscreen 0 +spdevmap escape1"
+./run.sh +set r_mode -1 +set r_customwidth 1920 +set r_customheight 1080
+```
+
+- Defaults are vanilla: `r_mode 3` (640x480) **fullscreen**, the intro cinematic (`wolfintro.RoQ`)
+  on every start (`com_introplayed 1` skips it; vanilla forces it on, `common.c:Com_Init`).
+  On a display without a 640x480 mode SDL picks the closest one. Cmd/Alt+Enter toggles fullscreen
+  (`r_fullscreen` + `vid_restart`), Cmd+Q quits (macOS), the key left of "1" opens the console.
+- Start a level from the console like the menus do: `spmap escape1` (or `spdevmap escape1` with
+  cheats). Plain `map`/`devmap` start a *deathmatch* type game (`g_gametype` 0): no savegames,
+  `server/sv_ccmds.c:SV_Map_f`. The campaign's maps: escape1 escape2 tram village1 crypt1 crypt2
+  church boss1 forest rocket baseout assault sfm factory trainyard swf norway xlabs boss2 dam
+  village2 chateau dark dig castle end (+ cutscene*).
+- With `+devmap` on the command line the intro cinematic takes over the client and the connection
+  never completes (vanilla); add `+set com_introplayed 1`.
+- `main/wolfconfig.cfg` is written whenever an archived cvar changes (vanilla). Delete it to get the
+  defaults back, or start with `+safe` to ignore it once.
+- Savegames: `savegame name` / `loadgame name` (`main/save/name.svg`), plus `save/current.svg`
+  and `save/autosave/<map>.svg` written by the game. Save and load round-trip in this build;
+  loading saves made by the original Windows game is untested.
+
+## Game modules
+
+RTCW has no QVMs: id shipped the game modules as native libraries (`qagamex86.dll`,
+`qagamei386.so`, ...). `Makefile.sdl` builds them for the host from `src/game` + `src/botai`
+(qagame, `-DGAMEDLL`), `src/cgame` (`-DCGAMEDLL`) and `src/ui`, with id's file lists
+(`src/unix/Conscript-*`), and installs them as `main/qagame<arch>.so`, `cgame<arch>.so`,
+`ui<arch>.so` (`<arch>` = `arm64` on Apple Silicon, `aarch64` or `x86_64` on Linux).
+`sys_sdl.c:Sys_LoadDll` loads them from the current directory, fs_homepath or fs_basepath (+
+`main/`), as id's Linux build did. Edit game code, run `make`, and the next start uses it.
+
+The engine/module interface had to change for 64-bit (see Deviations): `vmMain` and the syscall
+callback pass `intptr_t` instead of `int`, because the modules pass pointers through them.
+
+## Agent tooling
+
+Use this to look at how the original game renders a place, or to measure it.
+`screencapture` does not work from the agent sandbox, so always use these tools.
+The interface is the same as in the Quake 1-3 references (`../quake`, `../quake2`, `../quake3`).
+
+### tools/agentshot.py (start here)
+
+```
+tools/agentshot.py --map escape1 --out /tmp/rtcw/escape1
+tools/agentshot.py --map escape1 --pos 1808 1600 -760 --angles 10 -110 0 --weapon mp40 \
+    --pause --bench 120 --out /tmp/rtcw/shot
+tools/agentshot.py --map village1 --width 1280 --height 720 --nohud --cmd "cg_drawGun 0" --out /tmp/rtcw/x
+tools/agentshot.py --map escape1 --no-notarget --settle 900 --save t1 --out /tmp/rtcw/fight
+tools/agentshot.py --load t1 --out /tmp/rtcw/loaded      # main/agent/home/main/save/t1.svg
+```
+
+The script runs a hidden window (`--show` to see it) with sound off (`--sound` turns it on), with
+`+safe` (your wolfconfig.cfg is not read), `fs_homepath` = `main/agent/home` (the cvars it sets and
+its savegames are not mixed with yours), `com_introplayed 1` (no intro cinematic) and
+`agent_pregame 1` (the briefing screen is dismissed like its arrow button does). It loads the
+map with `spdevmap` (single player game, cheats on), waits until the first snapshot is in, the 3D
+view is drawn and no menu or console is up, then:
+
+1. enables god and notarget (`--no-god`, `--no-notarget` to skip; without notarget the AI attacks)
+2. gives the weapon and ammo (`give <item>`, `give ammo`), then selects it (`weapon N`)
+3. runs `setpos`, then any `--cmd` lines
+4. waits `--settle` frames (default 150: the weapon switch)
+5. runs `setpos` again and, with `--pause`, freezes the world 3 frames later (`agent_pause 1`)
+6. measures `--bench` frames (default 60), captures the screenshot, optionally `savegame --save`,
+   and quits
+
+Outputs: `<out>.png` (native engine resolution, gamma corrected like the `screenshot` command),
+`<out>.json` and `<out>.log` (engine output). The JSON is also printed to stdout. Exit code 0 means
+success. A run takes about 4-5 s.
+
+- Weapons: `knife luger mp40 mauser fg42 grenade panzerfaust venom flamethrower tesla colt thompson
+  pineapple sniperrifle sten akimbo dynamite`, the weapon numbers (`game/bg_public.h:weapon_t`),
+  or the item name (`"Mauser Rifle"`).
+- Other options: `--width/--height` (default 640x480, any size via `r_mode -1`), `--fov` (`cg_fov`),
+  `--nohud` (`cg_draw2D 0`), `--skill` (`g_gameskill` 0-3), `--maxfps` (`com_maxfps`),
+  `--windowed`, `--timeout`, `--demo` (timedemo of a recorded demo; none ship with the game).
+- Captures look like the fullscreen game: the hidden window is created with `r_fullscreen 1`, so the
+  renderer uses overbright lighting and the capture is gamma corrected the way
+  `tr_init.c:RB_TakeScreenshot` does it. `--windowed` (and `--show`) renders like a window: darker.
+- `--pos` is the player **origin**; the eye is origin + 40 z when standing (`DEFAULT_VIEWHEIGHT`;
+  `state.eye` in the JSON is the actual view origin of the last frame).
+- `--angles` is pitch yaw roll in degrees: pitch > 0 looks **down**, yaw 0 = +X, 90 = +Y.
+- Find coordinates with `getpos` (or the vanilla cgame command `viewpos`) in the console, or read
+  `state.setpos` from a previous run's JSON: it is a ready-to-paste `setpos` line. The start of
+  escape1 (the cell) is `1808 1600 -760`, yaw -110. A point outside the map shows up as `view_cluster` -1.
+
+JSON fields:
+- `bench.fps`: real frame rate. It is **capped by `com_maxfps`** (vanilla 85) in
+  `qcommon/common.c:Com_Frame`, which waits whole milliseconds: 1000/85 = 11 ms frames, so 90.9 fps.
+  The tool turns vsync off (`r_swapInterval 0`). Use `--maxfps 1000` to measure higher.
+- `bench.fps_uncapped`: 1000 / (render_ms + present_ms).
+- `bench.render_ms`: `re.BeginFrame` to the buffer swap: the cgame module building the scene and
+  2D, the renderer front end and back end (CPU time to issue GL commands).
+  `bench.backend_ms`: `re.EndFrame` to the swap (the back end, `tr_backend.c`).
+  `bench.present_ms`: `SDL_GL_SwapWindow` (the GPU finishes here).
+- `bench.per_frame_avg` / `per_frame_max`: the renderer's own counters (what `r_speeds` prints,
+  `tr_cmds.c:R_PerformanceCounters`): `shaders`, `surfaces`, `leafs`, `vertexes`, `triangles`,
+  `triangles_total` (all passes), `texture_mb`, the patch/md3 cull counts, dlight and flare counts,
+  and the scene contents cgame added (`refentities`, `dlights`, `polys`, `polyverts`), `view_cluster`.
+- `state`: map, in_game, `cls_state` / `key_catchers` / `ui_menu` (client state, `KEYCATCH_*`,
+  `ui/ui_public.h:uiMenuCommand_t`), origin, eye, angles, `setpos`, velocity, weapon, health, armor,
+  `ammo` / `ammoclip` (by ammo index, `bg_misc.c:BG_FindAmmoForWeapon`), `weapons_owned`, score,
+  `skill` (g_gameskill), time, paused, view leaf/cluster/area/contents, resolution, refdef rect,
+  fov, cg_fov, hud, GL renderer/version.
+
+### Console commands (src/sdl/agent.c; not in vanilla RTCW)
+
+| Command | Effect |
+|---|---|
+| `setpos x y z [pitch yaw roll]` | Move the local player (needs a local server). Sets the shared `playerState_t` origin, zeroes velocity and the pm timers, toggles `EF_TELEPORT_BIT` (no interpolation), sets `delta_angles`, and relinks the entity. No teleport effect, no telefrag (unlike the vanilla cheat `setviewpos`). |
+| `getpos` | Print the current position as a `setpos ...` line. |
+| `agent_when_ready <cmds>` | Run `<cmds>` once in the game (first snapshot, 3D view drawn, no menu or console) and `agent_settle` (default 10) more frames have passed. |
+| `agent_sleep <frames> <cmds>` | Run `<cmds>` after N rendered frames. Quote multiple commands: `agent_sleep 10 "give MP40; weapon 3"`. |
+| `agent_capture <file.png>` | Write the next finished frame as a PNG at native resolution (`.bmp` also works). |
+| `agent_bench <frames> <file.json>` | Measure the next N frames and write bench + state JSON (also prints a summary line). |
+| `agent_info [file.json]` | Write the state JSON (or print to stdout) and print a `setpos` line. |
+| `agent_pause [0\|1]` | Freeze the world: sets `cl_paused` (what the in-game menus do). |
+| `agent_key <key>` | Press and release a key (key names as for `bind`: `MOUSE1`, `ESCAPE`, `SPACE`, ...). |
+| `agent_quit` | Exit immediately: no `wolfconfig.cfg` write. |
+| `+set agent_pregame 1` | Start the level as soon as the single player briefing screen shows (`UIMENU_PREGAME`): `fade`, `g_playerstart 1`, close the menus, as its arrow button's `uiScript playerstart` does. |
+| `+set vid_hidden 1` | Create the window hidden; rendering and capture still work; hardware gamma is not applied. |
+
+Vanilla commands that are useful here: `god`, `notarget`, `noclip`, `give <item>|all|weapons|ammo|health`,
+`weapon <n>`, `spmap`/`spdevmap`, `savegame`/`loadgame`, `viewpos`, `cg_fov`, `cg_draw2D 0`,
+`cg_drawGun 0`, `r_speeds 1`, `timescale`, `screenshot` / `screenshotJPEG`, `r_showtris`,
+`r_lockpvs`, `r_drawworld 0`, `cinematic <name>.RoQ`.
+
+You can also drive the engine by hand:
+`./wolfsp +safe +set vid_hidden 1 +set s_initsound 0 +set com_introplayed 1 +set agent_pregame 1 +spdevmap escape1 +agent_when_ready exec agent/x.cfg`.
+Write the cfg into `main/agent/` and end it with `agent_quit`. Always make sure no `wolfsp`
+process is left running (`pkill -x wolfsp`).
+
+## Deviations from upstream id source
+
+To see the exact edits, diff against the first commit (the pristine import of id-Software/RTCW-SP
+70951bc). Every edited line in id's files carries a `SDL port` comment.
+
+Platform layer (new files in `RTCW-SP/src/sdl/`, replacing the X11/OSS parts of `src/unix/`; one
+code base for macOS and Linux, built by `RTCW-SP/Makefile.sdl`; adapted from `../quake3`):
+- `sys_sdl.c`: id's `unix/unix_main.c` (main, tty console, event queue, `Sys_*`) adapted: chdir to
+  the executable's directory (`_NSGetExecutablePath` or `/proc/self/exe`), **`fs_homepath` defaults
+  to the install directory** (configs, saves and screenshots go to `./main`, not `~/.wolf`), arch
+  strings, module file names `<name><arch>.so`, the intptr_t module ABI, command line arguments
+  with spaces are quoted.
+- `sdl_glimp.c`: `GLimp_*` over SDL (OpenGL 2.1 compatibility context), the same extensions and
+  cvars as `unix/linux_glimp.c` (`GL_ARB_multitexture`, `GL_EXT_texture_env_add`,
+  `GL_EXT_compiled_vertex_array`, `GL_S3_s3tc`, `GL_NV_fog_distance` when present; no ATI truform
+  or anisotropic filtering, as on Linux), hardware gamma via `SDL_SetWindowGammaRamp`. Window title
+  "Wolfenstein". The 1999 chipset workarounds are dropped. `r_logFile` and `r_glDriver` do nothing.
+- `sdl_qgl.c`: with `USE_SDL`, `renderer/qgl.h` maps `qgl*` to `gl*` (id's `qgl_linked.h`) and the
+  binary links OpenGL.framework / libGL; only the extension pointers remain.
+- `sdl_input.c`: keyboard/mouse (relative mouse mode; released while the console is down in a
+  window), the key left of "1" always toggles the console, Cmd/Alt+Enter, Cmd+Q. No joystick.
+- `sdl_snd.c`: `SNDDMA_*` over SDL audio (cvars `sndbits`, `sndspeed`, `sndchannels`, `s_khz`).
+- `vm_none.c`: stubs for the QVM compiler (no QVMs exist for Wolf; the interpreter still builds).
+- No x86 assembly (`ftol.nasm`, `snapvector.nasm`, `matha.s`, `snd_mixa.s`); id's C fallbacks are used.
+
+Agent tooling (debug aids, not original; none of it changes game or renderer behavior):
+- `agent.c`, `agent_sv.c`, `agent_ref.c`, `agent_ref.h` (as in `../quake3`; RTCW weapons and player
+  state; `agent_key`, `agent_pregame`). `sys_sdl.c` calls `Agent_Init` in `Sys_Init` and
+  `Agent_Frame` after every `Com_Frame`. No id file was changed for the tooling.
+
+64-bit module ABI (the modules pass pointers to the engine and back):
+- `qcommon/qcommon.h`, `vm_local.h`, `vm.c`: `VM_DllSyscall`, the `systemCall` handlers
+  (`cl_cgame.c:CL_CgameSystemCalls`, `cl_ui.c:CL_UISystemCalls`, `sv_game.c:SV_GameSystemCalls`),
+  `VM_Call`, `VM_ArgPtr` use `intptr_t` (were `int`); `vmMainProc_t` is the non-variadic `vmMain`
+  type; `VMF(x)` reads the float bits from the low 32 bits (`_vmf`); handlers return the real
+  pointers of `memset`/`memcpy`/`strncpy`. `VM_Call` copies its varargs for the interpreter.
+- `game/q_shared.h:QVA_INTPTR`: every argument of a module's `syscall(...)`
+  (`g_syscalls.c`, `cg_syscalls.c`, `ui_syscalls.c`) and of the engine's `VM_Call(...)` is cast to
+  `intptr_t` by a macro, because an `int` passed through `...` and read back as `intptr_t` has
+  undefined upper bits on x86_64 and arm64.
+- `vmMain` (`g_main.c`, `cg_main.c`, `ui_main.c`) takes 12 `intptr_t` arguments and returns
+  `intptr_t` (`GAME_CLIENT_CONNECT` returns a pointer); `dllEntry` takes the intptr_t syscall
+  (also in the extractfuncs-generated `g_func_decs.h`). `sv_bot.c` passes the AICast positions as
+  pointers (were `(int)` casts).
+
+Engine and game edits (64-bit and toolchain; each marked `SDL port`):
+- `botlib/be_aas_route.c`: the route cache (`maps/*.rcd`, 64 in pak0) holds `aas_routingcache_t`
+  records in the 32-bit memory layout (3 pointers); `AAS_ReadCache`/`AAS_WriteCache` convert them
+  (it crashed reading the retail files). `AAS_DecompressVis` end pointer without an int cast.
+- `ui/ui_shared.c`: the menu memory pool (`MEM_POOL_SIZE`) scales with the pointer size (the menu
+  structs are mostly pointers; "UI_Alloc: Failure. Out of memory!" otherwise).
+- `qcommon/md4.c`: `UINT4` is `unsigned int` (was `unsigned long`).
+- `qcommon/files.c`: pak list `qsort` element size `sizeof(char *)` (was 4).
+- `qcommon/common.c`: hunk alignment through `intptr_t`.
+- `renderer/tr_main.c`: `SWAP_DRAW_SURF` swaps the whole `drawSurf_t` (16 bytes with a 64-bit pointer).
+- `client/cl_cin.c`: RoQ motion offsets `mcomp[]` are signed `int`, and the buffer delta `t[]` is
+  computed without 32-bit pointer wrap-around.
+- `game/q_math.c:Q_rsqrt`, `qcommon/cm_trace.c:SquareRootFloat`: the float bit hack uses `int` (was `long`).
+- `renderer/tr_image.c:LoadBMP` reads 32-bit header fields as `int` (was `long`).
+- Pointer-to-int casts made explicit (`(int)(size_t)` / `intptr_t`, same values): field offset macros
+  (`msg.c` NETF/PSF, `g_local.h` FOFS/CFOFS, `ai_cast.h` CSFOFS, `cg_event.c` PEFOFS,
+  `be_ai_goal.c`, `be_ai_weap.c`), `tr_bsp.c`, `cm_polylib.c`, `tr_init.c`, `vm.c`,
+  `vm_interpreted.c`, `sv_client.c`.
+- `game/q_shared.h`: a modern macOS block (not id's PowerPC/hard-linked one; `CPUSTRING`
+  `macos-arm64`/`macos-x86_64`), Linux `CPUSTRING`s for x86_64/aarch64, `<stdint.h>`.
+- `renderer/qgl.h`: `USE_SDL` includes `<OpenGL/gl.h>` / `<GL/gl.h>` and uses `qgl_linked.h`.
+- `unix/unix_shared.c`: the C `Sys_SnapVector`/`fastftol` are used on all non-x86 builds.
+- Toolchain: `-fsigned-char` (as id's Construct; `char` is unsigned on arm64),
+  `-fno-strict-aliasing -ffp-contract=off -fgnu89-inline -fno-common`.
+
+Vanilla behaviour kept on purpose (worked around in the tooling, not fixed):
+- The intro cinematic on every start overrides a `+devmap`/`+spdevmap` connect (`com_introplayed 1`).
+- `server/sv_ccmds.c:SV_LoadGame_f` appends `spdevmap save/x.svg` without a newline, so a
+  `+loadgame` followed by more startup commands runs them into one line (agentshot delays it).
+- `WARNING: tess.xyz not 16 byte aligned` at startup (`tr_init.c:R_Init` checks the alignment of
+  the global `tess`; only a warning).
+
+## Where things are
+
+| Area | Files |
+|---|---|
+| Main loop, cvars, commands, filesystem (pk3) | `qcommon/common.c`, `cvar.c`, `cmd.c`, `files.c` |
+| Module loading / syscalls | `qcommon/vm.c`; `client/cl_cgame.c`, `cl_ui.c`, `server/sv_game.c` (syscall tables); `sdl/sys_sdl.c:Sys_LoadDll` |
+| Network protocol / delta compression | `qcommon/msg.c`, `net_chan.c`, `huffman.c`, `client/cl_parse.c`, `server/sv_snapshot.c` |
+| Collision / BSP / patches | `qcommon/cm_load.c`, `cm_trace.c`, `cm_patch.c`, `cm_test.c`, `qcommon/qfiles.h` |
+| Server, map/save commands | `server/sv_main.c`, `sv_init.c`, `sv_ccmds.c` (`spmap`, `loadgame`), `sv_client.c`, `sv_game.c`, `sv_bot.c` |
+| Client | `client/cl_main.c`, `cl_input.c`, `cl_cgame.c`, `cl_scrn.c`, `cl_console.c`, `cl_keys.c`, `cl_cin.c` (RoQ) |
+| Sound | `client/snd_dma.c`, `snd_mix.c`, `snd_mem.c`, `snd_adpcm.c`, `snd_wavelet.c` |
+| Renderer | `renderer/tr_main.c`, `tr_world.c`, `tr_shader.c`, `tr_shade.c`, `tr_shade_calc.c`, `tr_backend.c`, `tr_bsp.c`, `tr_image.c`, `tr_sky.c`, `tr_flares.c`, `tr_marks.c`, `tr_mesh.c` (md3), `tr_cmesh.c` (mdc), `tr_animation.c` (mds skeletal), `tr_init.c` |
+| Game logic (qagame) | `game/g_*.c` (entities, items, combat, weapons `g_weapon.c`, movers, triggers, scripts `g_script*.c`, save games `g_save.c`) |
+| AI (casts) | `game/ai_cast*.c` (characters, sight, fight, scripts `ai_cast_script*.c`), `botai/` (Q3 bot code, mostly unused in SP) |
+| Shared player movement | `game/bg_pmove.c`, `bg_slidemove.c`, `bg_misc.c` (item list), `bg_animation.c`, `bg_public.h` |
+| Bot / AAS library (engine side) | `botlib/be_aas_*.c` (navigation, route cache), `be_ai_*.c`, `l_*.c` |
+| cgame (HUD, effects, prediction) | `cgame/cg_draw.c`, `cg_view.c`, `cg_ents.c`, `cg_weapons.c`, `cg_effects.c`, `cg_particles.c`, `cg_flamethrower.c`, `cg_players.c`, `cg_event.c` |
+| Menus (ui) | `ui/ui_main.c`, `ui_shared.c` (menu script interpreter); the `.menu` files are in `sp_pak1.pk3` |
+| Shared types / API | `game/q_shared.h`, `game/g_public.h`, `cgame/cg_public.h`, `ui/ui_public.h`, `cgame/tr_types.h`, `renderer/tr_public.h` |
