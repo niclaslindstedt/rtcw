@@ -805,7 +805,10 @@ void SV_Init( void ) {
 	// systeminfo
 	Cvar_Get( "sv_cheats", "1", CVAR_SYSTEMINFO | CVAR_ROM );
 	sv_serverid = Cvar_Get( "sv_serverid", "0", CVAR_SYSTEMINFO | CVAR_ROM );
-	sv_pure = Cvar_Get( "sv_pure", "1", CVAR_SYSTEMINFO );
+	// SDL port: default 0 (was 1).  A pure server requires the client's cgame/ui to come
+	// from mp_bin.pk3 (sv_client.c:SV_VerifyPaks_f); no pak has modules for this port's
+	// CPUs, so every client was kicked as unpure.  +set sv_pure 1 restores it.
+	sv_pure = Cvar_Get( "sv_pure", "0", CVAR_SYSTEMINFO );
 	Cvar_Get( "sv_paks", "", CVAR_SYSTEMINFO | CVAR_ROM );
 	Cvar_Get( "sv_pakNames", "", CVAR_SYSTEMINFO | CVAR_ROM );
 	Cvar_Get( "sv_referencedPaks", "", CVAR_SYSTEMINFO | CVAR_ROM );

@@ -31,12 +31,15 @@ If you have questions concerning this license or the applicable additional terms
 // this file is only included when building a dll
 // g_syscalls.asm is included instead when building a qvm
 
-static int ( QDECL * syscall )( int arg, ... ) = ( int ( QDECL * )( int, ... ) ) - 1;
+// SDL port: intptr_t arguments and result (64-bit pointers), and every argument
+// is cast to intptr_t at the call (QVA_INTPTR, q_shared.h); was int
+static intptr_t ( QDECL * syscall )( intptr_t arg, ... ) = ( intptr_t ( QDECL * )( intptr_t, ... ) ) - 1;
+#define syscall( ... ) syscall( QVA_INTPTR( __VA_ARGS__ ) )
 
 #if defined( __MACOS__ )
 #pragma export on
 #endif
-void dllEntry( int ( QDECL *syscallptr )( int arg,... ) ) {
+void dllEntry( intptr_t ( QDECL *syscallptr )( intptr_t arg, ... ) ) { // SDL port: was int
 	syscall = syscallptr;
 }
 #if defined( __MACOS__ )

@@ -486,7 +486,7 @@ nextInstruction2:
 
 			src = (int *)&image[ r0 & dataMask ];
 			dest = (int *)&image[ r1 & dataMask ];
-			if ( ( (int)src | (int)dest | count ) & 3 ) {
+			if ( ( (int)(intptr_t)src | (int)(intptr_t)dest | count ) & 3 ) { // SDL port: 64-bit
 				Com_Error( ERR_DROP, "OP_BLOCK_COPY not dword aligned" );
 			}
 			count >>= 2;
@@ -525,7 +525,17 @@ nextInstruction2:
 				*(int *)&image[ programStack + 4 ] = -1 - programCounter;
 
 //VM_LogSyscalls( (int *)&image[ programStack + 4 ] );
-				r = vm->systemCall( (int *)&image[ programStack + 4 ] );
+				{
+					// SDL port: the engine's syscall handlers take intptr_t arguments
+					intptr_t sysargs[16];
+					int *qargs = (int *)&image[ programStack + 4 ];
+					int a;
+
+					for ( a = 0; a < 16; a++ ) {
+						sysargs[a] = qargs[a];
+					}
+					r = vm->systemCall( sysargs );
+				}
 
 #ifdef DEBUG_VM
 				// this is just our stack frame pointer, only needed

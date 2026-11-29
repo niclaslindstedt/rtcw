@@ -105,6 +105,7 @@ If you have questions concerning this license or the applicable additional terms
 #include <time.h>
 #include <ctype.h>
 #include <limits.h>
+#include <stdint.h> // SDL port: intptr_t (64-bit module ABI)
 
 #endif
 
@@ -205,6 +206,24 @@ static inline float idSqrt( float x ) {
 
 #endif
 
+//======================= macOS (SDL port) DEFINES ======================
+
+// SDL port: modern macOS on x86_64 / arm64, built like Linux: the game modules
+// are shared libraries (the block above is id's statically linked PowerPC build)
+#if defined( __APPLE__ ) && ( defined( __x86_64__ ) || defined( __aarch64__ ) )
+
+#define MAC_STATIC
+
+#if defined __aarch64__
+#define CPUSTRING   "macos-arm64"
+#else
+#define CPUSTRING   "macos-x86_64"
+#endif
+
+#define PATH_SEP    '/'
+
+#endif
+
 //======================= MAC DEFINES =================================
 
 #ifdef __MACOS__
@@ -260,6 +279,10 @@ static inline float idSqrt( float x ) {
 
 #ifdef __i386__
 #define CPUSTRING   "linux-i386"
+#elif defined __x86_64__ // SDL port
+#define CPUSTRING   "linux-x86_64"
+#elif defined __aarch64__ // SDL port
+#define CPUSTRING   "linux-aarch64"
 #elif defined __axp__
 #define CPUSTRING   "linux-alpha"
 #else
@@ -281,6 +304,34 @@ typedef int qhandle_t;
 typedef int sfxHandle_t;
 typedef int fileHandle_t;
 typedef int clipHandle_t;
+
+// SDL port: QVA_INTPTR( a, b, ... ) expands to ( intptr_t )( a ), ( intptr_t )( b ), ...
+// The native modules and the engine call each other through variadic functions
+// (the module's syscall, the engine's VM_Call); on 64-bit hosts an int argument
+// read back as intptr_t has undefined upper bits, so every argument is cast
+// to intptr_t at the call site (game/g_syscalls.c, cgame/cg_syscalls.c,
+// ui/ui_syscalls.c, qcommon/qcommon.h:VM_Call).  Up to 16 arguments.
+#define QVA_NARGS_( _1, _2, _3, _4, _5, _6, _7, _8, _9, _10, _11, _12, _13, _14, _15, _16, N, ... ) N
+#define QVA_NARGS( ... ) QVA_NARGS_( __VA_ARGS__, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0 )
+#define QVA_CAT_( a, b ) a ## b
+#define QVA_CAT( a, b ) QVA_CAT_( a, b )
+#define QVA_I1( a ) ( intptr_t )( a )
+#define QVA_I2( a, ... ) ( intptr_t )( a ), QVA_I1( __VA_ARGS__ )
+#define QVA_I3( a, ... ) ( intptr_t )( a ), QVA_I2( __VA_ARGS__ )
+#define QVA_I4( a, ... ) ( intptr_t )( a ), QVA_I3( __VA_ARGS__ )
+#define QVA_I5( a, ... ) ( intptr_t )( a ), QVA_I4( __VA_ARGS__ )
+#define QVA_I6( a, ... ) ( intptr_t )( a ), QVA_I5( __VA_ARGS__ )
+#define QVA_I7( a, ... ) ( intptr_t )( a ), QVA_I6( __VA_ARGS__ )
+#define QVA_I8( a, ... ) ( intptr_t )( a ), QVA_I7( __VA_ARGS__ )
+#define QVA_I9( a, ... ) ( intptr_t )( a ), QVA_I8( __VA_ARGS__ )
+#define QVA_I10( a, ... ) ( intptr_t )( a ), QVA_I9( __VA_ARGS__ )
+#define QVA_I11( a, ... ) ( intptr_t )( a ), QVA_I10( __VA_ARGS__ )
+#define QVA_I12( a, ... ) ( intptr_t )( a ), QVA_I11( __VA_ARGS__ )
+#define QVA_I13( a, ... ) ( intptr_t )( a ), QVA_I12( __VA_ARGS__ )
+#define QVA_I14( a, ... ) ( intptr_t )( a ), QVA_I13( __VA_ARGS__ )
+#define QVA_I15( a, ... ) ( intptr_t )( a ), QVA_I14( __VA_ARGS__ )
+#define QVA_I16( a, ... ) ( intptr_t )( a ), QVA_I15( __VA_ARGS__ )
+#define QVA_INTPTR( ... ) QVA_CAT( QVA_I, QVA_NARGS( __VA_ARGS__ ) )( __VA_ARGS__ )
 
 //#define	SND_NORMAL			0x000	// (default) Allow sound to be cut off only by the same sound on this channel
 #define     SND_OKTOCUT         0x001   // Allow sound to be cut off by any following sounds on this channel

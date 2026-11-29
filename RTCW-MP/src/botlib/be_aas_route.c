@@ -901,6 +901,27 @@ typedef struct routecacheheader_s
 void AAS_DecompressVis( byte *in, int numareas, byte *decompressed );
 int AAS_CompressVis( byte *vis, int numareas, byte *dest );
 
+// SDL port: the .rcd file holds aas_routingcache_t records as the 32-bit build laid
+// them out in memory: 36 bytes of fields, prev/next/reachabilities as 3 4-byte
+// pointers, traveltimes[n + 1] from offset 48 (sizeof 52), then reachabilities[n] from
+// offset 52 + 2n.  With 8-byte pointers the struct is larger, so the records are
+// converted when they are written (AAS_WriteCache) and read (AAS_ReadCache).
+#define RC_FILE_TRAVELTIMES     48
+#define RC_FILE_STRUCTSIZE      52
+
+static void AAS_WriteCache( aas_routingcache_t *cache, fileHandle_t fp ) {
+	int n = ( cache->size - sizeof( aas_routingcache_t ) ) / 3;     // as AAS_AllocRoutingCache
+	int size = RC_FILE_STRUCTSIZE + n * 3;
+	byte *buf = (byte *) GetClearedMemory( size );
+
+	*(int *)buf = size;
+	memcpy( buf + 4, &cache->time, 32 );    // time, cluster, areanum, origin, starttraveltime, travelflags
+	memcpy( buf + RC_FILE_TRAVELTIMES, cache->traveltimes, ( n + 1 ) * sizeof( unsigned short ) );
+	memcpy( buf + RC_FILE_STRUCTSIZE + n * 2, cache->reachabilities, n );
+	botimport.FS_Write( buf, size, fp );
+	FreeMemory( buf );
+}
+
 void AAS_WriteRouteCache( void ) {
 	int i, j, numportalcache, numareacache, size;
 	aas_routingcache_t *cache;
@@ -956,7 +977,7 @@ void AAS_WriteRouteCache( void ) {
 	{
 		for ( cache = ( *aasworld ).portalcache[i]; cache; cache = cache->next )
 		{
-			botimport.FS_Write( cache, cache->size, fp );
+			AAS_WriteCache( cache, fp ); // SDL port: was botimport.FS_Write( cache, cache->size, fp )
 		} //end for
 	} //end for
 	for ( i = 0; i < ( *aasworld ).numclusters; i++ )
@@ -966,7 +987,7 @@ void AAS_WriteRouteCache( void ) {
 		{
 			for ( cache = ( *aasworld ).clusterareacache[i][j]; cache; cache = cache->next )
 			{
-				botimport.FS_Write( cache, cache->size, fp );
+				AAS_WriteCache( cache, fp ); // SDL port: was botimport.FS_Write( cache, cache->size, fp )
 			} //end for
 		} //end for
 	} //end for
@@ -999,10 +1020,22 @@ aas_routingcache_t *AAS_ReadCache( fileHandle_t fp ) {
 	int size, i;
 	aas_routingcache_t *cache;
 
+	int n;
+	byte *buf;
+
 	botimport.FS_Read( &size, sizeof( size ), fp );
-	cache = (aas_routingcache_t *) AAS_RoutingGetMemory( size );
-	cache->size = size;
-	botimport.FS_Read( (unsigned char *)cache + sizeof( size ), size - sizeof( size ), fp );
+	// SDL port: convert the 32-bit file layout (see AAS_WriteCache); was
+	// cache = AAS_RoutingGetMemory( size ), and the record was read over it
+	n = ( size - RC_FILE_STRUCTSIZE ) / 3;
+	buf = (byte *) GetClearedMemory( size );
+	botimport.FS_Read( buf + sizeof( size ), size - sizeof( size ), fp );
+	cache = (aas_routingcache_t *) AAS_RoutingGetMemory( sizeof( aas_routingcache_t ) + n * 3 );
+	cache->size = sizeof( aas_routingcache_t ) + n * 3;
+	memcpy( &cache->time, buf + 4, 32 );
+	memcpy( cache->traveltimes, buf + RC_FILE_TRAVELTIMES, ( n + 1 ) * sizeof( unsigned short ) );
+	memcpy( (unsigned char *) cache + sizeof( aas_routingcache_t ) + n * 2, buf + RC_FILE_STRUCTSIZE + n * 2, n );
+	FreeMemory( buf );
+	size = cache->size;
 //	cache->reachabilities = (unsigned char *) cache + sizeof(aas_routingcache_t) - sizeof(unsigned short) +
 //		(size - sizeof(aas_routingcache_t) + sizeof(unsigned short)) / 3 * 2;
 	cache->reachabilities = (unsigned char *) cache + sizeof( aas_routingcache_t ) +
@@ -1975,7 +2008,7 @@ void AAS_DecompressVis( byte *in, int numareas, byte *decompressed ) {
 
 	//row = (numareas+7)>>3;
 	out = decompressed;
-	end = ( byte * )( (int)decompressed + numareas );
+	end = decompressed + numareas; // SDL port: was ( byte * )( (int)decompressed + numareas )
 
 	do
 	{

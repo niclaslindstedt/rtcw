@@ -286,7 +286,7 @@ qboolean _UI_IsFullscreen( void );
 #if defined( __MACOS__ )
 #pragma export on
 #endif
-int vmMain( int command, int arg0, int arg1, int arg2, int arg3, int arg4, int arg5, int arg6, int arg7, int arg8, int arg9, int arg10, int arg11  ) {
+intptr_t vmMain( int command, intptr_t arg0, intptr_t arg1, intptr_t arg2, intptr_t arg3, intptr_t arg4, intptr_t arg5, intptr_t arg6, intptr_t arg7, intptr_t arg8, intptr_t arg9, intptr_t arg10, intptr_t arg11 ) { // SDL port: intptr_t (was int), 12 arguments
 #if defined( __MACOS__ )
 #pragma export off
 #endif
@@ -6869,6 +6869,13 @@ void _UI_Init( qboolean inGameLoad ) {
 	UI_ParseGameInfo( "gameinfo.txt" );
 
 	UI_LoadMenus( "ui_mp/ingame.txt", qfalse );
+
+	// SDL port: with the 1.0 paks (the retail CD) ui_mp/ingame.txt doesn't load the main
+	// menus, so the main menu was black.  Let UIMENU_MAIN load ui_mp/menus.txt
+	// (UI_LoadNonIngame), the path this flag is for; no change when "main" is loaded.
+	if ( !Menus_FindByName( "main" ) ) {
+		uiInfo.inGameLoad = qtrue;
+	}
 
 	Menus_CloseAll();
 

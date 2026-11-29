@@ -37,6 +37,14 @@ If you have questions concerning this license or the applicable additional terms
 
 #include <GL/gl.h>
 
+#elif defined( USE_SDL ) && defined( __APPLE__ )  // SDL port
+
+#include <OpenGL/gl.h>
+
+#elif defined( USE_SDL )  // SDL port (Linux)
+
+#include <GL/gl.h>
+
 #elif defined( _WIN32 )
 
 #pragma warning (disable: 4201)
@@ -100,7 +108,7 @@ If you have questions concerning this license or the applicable additional terms
 // TTimo: FIXME
 // linux needs those prototypes
 // GL_VERSION_1_2 is defined after #include <gl.h>
-#if !defined( GL_VERSION_1_2 ) /* || defined(__linux__) */ || defined( MACOS_X )
+#if !defined( GL_VERSION_1_2 ) /* || defined(__linux__) */ || defined( MACOS_X ) || defined( USE_SDL ) // SDL port: <OpenGL/gl.h> has no PFN types
 typedef void ( APIENTRY * PFNGLMULTITEXCOORD1DARBPROC )( GLenum target, GLdouble s );
 typedef void ( APIENTRY * PFNGLMULTITEXCOORD1DVARBPROC )( GLenum target, const GLdouble *v );
 typedef void ( APIENTRY * PFNGLMULTITEXCOORD1FARBPROC )( GLenum target, GLfloat s );
@@ -210,7 +218,13 @@ extern void ( APIENTRY * qglPNTrianglesfATI )( GLenum pname, GLfloat param );
 //===========================================================================
 
 // non-windows systems will just redefine qgl* to gl*
-#if !defined( _WIN32 ) && !defined( MACOS_X ) && !defined( __linux__ ) && !defined( __FreeBSD__ ) // rb010123
+// SDL port: USE_SDL links GL directly (sdl/sdl_qgl.c); MP's qgl_linked.h is empty,
+// sdl/sdl_qgl_linked.h is the SP release's
+#if defined( USE_SDL )
+
+#include "../sdl/sdl_qgl_linked.h"
+
+#elif !defined( _WIN32 ) && !defined( MACOS_X ) && !defined( __linux__ ) && !defined( __FreeBSD__ ) // rb010123
 
 #include "qgl_linked.h"
 

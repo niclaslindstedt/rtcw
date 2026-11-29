@@ -822,7 +822,7 @@ typedef struct {
 } netField_t;
 
 // using the stringizing operator to save typing...
-#define NETF( x ) # x,(int)&( (entityState_t*)0 )->x
+#define NETF( x ) # x,(int)(size_t)&( (entityState_t*)0 )->x // SDL port: 64-bit
 
 netField_t entityStateFields[] =
 {
@@ -1186,7 +1186,7 @@ player_state_t communication
 */
 
 // using the stringizing operator to save typing...
-#define PSF( x ) # x,(int)&( (playerState_t*)0 )->x
+#define PSF( x ) # x,(int)(size_t)&( (playerState_t*)0 )->x // SDL port: 64-bit
 
 netField_t playerStateFields[] =
 {

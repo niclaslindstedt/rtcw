@@ -1312,7 +1312,9 @@ qsort replacement
 
 =================
 */
-#define SWAP_DRAW_SURF( a,b ) temp = ( (int *)a )[0]; ( (int *)a )[0] = ( (int *)b )[0]; ( (int *)b )[0] = temp; temp = ( (int *)a )[1]; ( (int *)a )[1] = ( (int *)b )[1]; ( (int *)b )[1] = temp;
+// SDL port: swap the whole struct; it was two ints, but drawSurf_t holds a
+// pointer and is 16 bytes on 64-bit hosts
+#define SWAP_DRAW_SURF( a,b ) { drawSurf_t swaptemp = *(drawSurf_t *)( a ); *(drawSurf_t *)( a ) = *(drawSurf_t *)( b ); *(drawSurf_t *)( b ) = swaptemp; }
 
 /* this parameter defines the cutoff between using quick sort and
    insertion sort for arrays; arrays with lengths shorter or equal to the
@@ -1354,7 +1356,7 @@ void qsortFast(
 	int stkptr;                 /* stack for saving sub-array to be processed */
 	int temp;
 
-	if ( sizeof( drawSurf_t ) != 8 ) {
+	if ( sizeof( drawSurf_t ) != sizeof( unsigned ) + sizeof( surfaceType_t * ) + ( sizeof( void * ) - sizeof( unsigned ) ) ) { // SDL port: was != 8
 		ri.Error( ERR_DROP, "change SWAP_DRAW_SURF macro" );
 	}
 

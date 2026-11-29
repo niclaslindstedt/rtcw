@@ -1921,6 +1921,12 @@ static void FixRenderCommandList( int newShader ) {
 		const void *curCmd = cmdList->cmds;
 
 		while ( 1 ) {
+			// SDL port: stop at the end of this frame's commands.  RC_END_OF_LIST is only
+			// written when the frame is issued, so the walk ran on into the previous frame's
+			// bytes and could take floats for the drawSurfs pointer (crashed on 64-bit hosts)
+			if ( (const byte *)curCmd >= cmdList->cmds + cmdList->used ) {
+				return;
+			}
 			switch ( *(const int *)curCmd ) {
 			case RC_SET_COLOR:
 			{
