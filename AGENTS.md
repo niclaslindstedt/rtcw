@@ -343,6 +343,7 @@ identical; the edits carry the same `SDL port` comments). MP-specific:
   `ui_mp/menus.txt` (`UI_LoadNonIngame`, otherwise dead code). Without it the main menu was black.
 - `game/bg_animation.c:BG_GetConditionValue` casts the address of an `int[2]` with `(intptr_t)`
   (vanilla reads the truncated address there; kept).
+- `unix/linux_common.c` includes `<string.h>` (Linux; SP's already did).
 - `src/sdl/sdl_input.c` always defines `in_subframe` (MP's `unix_shared.c` references it on macOS).
 - `client/cl_main.c` (SP and MP): `startMultiplayer` / `startSingleplayer` run `./wolfmp` /
   `./wolfsp` (were `WolfMP.exe`, `./wolf.x86`, ...).
