@@ -317,9 +317,9 @@ The module is making a system call
 #define VMA( x ) VM_ArgPtr( args[x] )
 #endif
 
-#define VMF( x )  ( (float *)args )[x]
+#define VMF( x )  _vmf( args[x] ) // SDL port: args are intptr_t (qcommon.h:_vmf); was ( (float *)args )[x]
 
-int SV_GameSystemCalls( int *args ) {
+intptr_t SV_GameSystemCalls( intptr_t *args ) { // SDL port: was int (64-bit native modules)
 	switch ( args[0] ) {
 	case G_PRINT:
 		Com_Printf( "%s", VMA( 1 ) );
@@ -864,7 +864,7 @@ int SV_GameSystemCalls( int *args ) {
 		return 0;
 
 	case TRAP_STRNCPY:
-		return (int)strncpy( VMA( 1 ), VMA( 2 ), args[3] );
+		return (intptr_t)strncpy( VMA( 1 ), VMA( 2 ), args[3] ); // SDL port: was (int)
 
 	case TRAP_SIN:
 		return FloatAsInt( sin( VMF( 1 ) ) );

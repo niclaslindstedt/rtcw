@@ -2677,7 +2677,7 @@ static void FS_AddGameDirectory( const char *path, const char *dir ) {
 
 	}
 
-	qsort( sorted, numfiles, 4, paksort );
+	qsort( sorted, numfiles, sizeof( sorted[0] ), paksort ); // SDL port: was 4 (32-bit pointers)
 
 	for ( i = 0 ; i < numfiles ; i++ ) {
 

@@ -81,10 +81,12 @@ itemDef_t *Menu_SetPrevCursorItem( menuDef_t *menu );
 itemDef_t *Menu_SetNextCursorItem( menuDef_t *menu );
 static qboolean Menu_OverActiveItem( menuDef_t *menu, float x, float y );
 
+// SDL port: scaled by the pointer size; the menu structures (itemDef_t, menuDef_t, ...)
+// are mostly pointers and twice as large on 64-bit hosts
 #ifdef CGAME
-#define MEM_POOL_SIZE  128 * 1024
+#define MEM_POOL_SIZE  128 * 1024 * ( sizeof( void * ) / 4 )
 #else
-#define MEM_POOL_SIZE  1024 * 1024
+#define MEM_POOL_SIZE  1024 * 1024 * ( sizeof( void * ) / 4 )
 #endif
 
 static char memoryPool[MEM_POOL_SIZE];

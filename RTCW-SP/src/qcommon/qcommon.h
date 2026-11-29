@@ -326,7 +326,9 @@ typedef enum {
 } sharedTraps_t;
 
 void    VM_Init( void );
-vm_t    *VM_Create( const char *module, int ( *systemCalls )( int * ),
+// SDL port: the native module ABI passes pointers, so syscall arguments and
+// vmMain's arguments and return value are intptr_t (they were int: 32-bit x86)
+vm_t    *VM_Create( const char *module, intptr_t ( *systemCalls )( intptr_t * ),
 					vmInterpret_t interpret );
 // module should be bare: "cgame", not "cgame.dll" or "vm/cgame.qvm"
 
@@ -334,12 +336,25 @@ void    VM_Free( vm_t *vm );
 void    VM_Clear( void );
 vm_t    *VM_Restart( vm_t *vm );
 
-int QDECL VM_Call( vm_t *vm, int callNum, ... );
+intptr_t QDECL ( VM_Call )( vm_t *vm, intptr_t callNum, ... ); // SDL port: was int
+// SDL port: every argument is passed as intptr_t (see QVA_INTPTR in q_shared.h)
+#define VM_Call( vm, ... ) ( VM_Call )( vm, QVA_INTPTR( __VA_ARGS__ ) )
 
 void    VM_Debug( int level );
 
-void    *VM_ArgPtr( int intValue );
-void    *VM_ExplicitArgPtr( vm_t *vm, int intValue );
+void    *VM_ArgPtr( intptr_t intValue ); // SDL port: was int
+void    *VM_ExplicitArgPtr( vm_t *vm, intptr_t intValue ); // SDL port: was int
+
+// SDL port: VMF(x) for the intptr_t syscall arguments: a float is passed as the
+// bits of an int (PASSFLOAT), in the low 32 bits
+static ID_INLINE float _vmf( intptr_t x ) {
+	union {
+		int i;
+		float f;
+	} fi;
+	fi.i = (int) x;
+	return fi.f;
+}
 
 /*
 ==============================================================
@@ -937,8 +952,13 @@ void Sys_EnterCriticalSection( void *ptr );
 void Sys_LeaveCriticalSection( void *ptr );
 
 // general development dll loading for virtual machine testing
-void    * QDECL Sys_LoadDll( const char *name, int( QDECL * *entryPoint ) ( int, ... ),
-							 int ( QDECL * systemcalls )( int, ... ) );
+// SDL port: intptr_t ABI (see VM_Create); vmMain is not variadic
+typedef intptr_t ( QDECL *vmMainProc_t )( int callNum, intptr_t arg0, intptr_t arg1, intptr_t arg2,
+										  intptr_t arg3, intptr_t arg4, intptr_t arg5, intptr_t arg6,
+										  intptr_t arg7, intptr_t arg8, intptr_t arg9, intptr_t arg10,
+										  intptr_t arg11 );
+void    * QDECL Sys_LoadDll( const char *name, vmMainProc_t *entryPoint,
+							 intptr_t ( QDECL * systemcalls )( intptr_t, ... ) );
 void    Sys_UnloadDll( void *dllHandle );
 
 void    Sys_UnloadGame( void );
