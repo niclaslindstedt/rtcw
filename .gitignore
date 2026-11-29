@@ -1,0 +1,20 @@
+# Game data: copyrighted id Software / Activision assets and your CD key. NEVER commit any of it.
+# Use `make data` to copy it from your own Return to Castle Wolfenstein install or CD image.
+/main/
+*.pk3
+*.PK3
+*.iso
+*.ISO
+rtcwkey
+*.dm_*
+*.sav
+*.svg_
+
+# Build output
+build-*/
+/wolfsp
+*.so
+*.dylib
+*.log
+
+.DS_Store
