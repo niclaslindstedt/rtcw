@@ -360,7 +360,9 @@ void Sys_Init( void ) {
 
 	IN_Init();
 
+#ifndef DEDICATED
 	Agent_Init(); // SDL port: automation commands (sdl/agent.c)
+#endif
 
 }
 
@@ -1526,6 +1528,7 @@ int main( int argc, char* argv[] ) {
 
 #ifdef DEDICATED
 	// init here for dedicated, as we don't have GLimp_Init
+	void InitSig( void ); // SDL port: unix/linux_signals.c (was declared in linux_local.h)
 	InitSig();
 #endif
 
@@ -1535,6 +1538,8 @@ int main( int argc, char* argv[] ) {
 		Sys_ConfigureFPU();
 #endif
 		Com_Frame();
+#ifndef DEDICATED
 		Agent_Frame(); // SDL port: delayed agent commands, benchmarks
+#endif
 	}
 }

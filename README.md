@@ -37,6 +37,7 @@ The CD's Wise installer is unpacked by `tools/extract_data.py` (Python 3, no Win
     make             # build ./wolfsp, ./wolfmp and their game modules in main/
     make run         # single player: build if needed, then play (ARGS="+set r_fullscreen 0")
     make run-mp      # multiplayer
+    make run-ded     # multiplayer dedicated server (./wolfded +map mp_beach)
     ./run.sh, ./run-mp.sh   # the same
 
 Vanilla defaults: 640x480 fullscreen (`r_mode 3`; on displays without that mode, the closest one).

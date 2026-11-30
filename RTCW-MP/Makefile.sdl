@@ -2,9 +2,10 @@
 # for macOS and Linux.  NOT part of id's release (their unix build used cons:
 # src/unix/Conscript-*, Construct).
 #
-#   make -f Makefile.sdl                 engine (build-<os>/wolfmp) and the game modules
+#   make -f Makefile.sdl                 engine (build-<os>/wolfmp), dedicated server (wolfded)
+#                                        and the game modules
 #   make -f Makefile.sdl install INSTALLDIR=..
-#                                        copy wolfmp and main/{qagame,cgame,ui}.mp.<arch>.so to INSTALLDIR
+#                                        copy wolfmp, wolfded and main/{qagame,cgame,ui}.mp.<arch>.so to INSTALLDIR
 #
 # RTCW runs its game modules (qagame, cgame, ui) as native shared libraries
 # (id shipped qagame_mp_x86.dll / qagame.mp.i386.so ...; there are no QVMs for Wolf).
@@ -142,6 +143,34 @@ $(B)/wolfmp: $(ENGINE_OBJS) $(ENGINE_LIBS)
 	@$(CXX) -o $@ $(ENGINE_OBJS) $(ENGINE_LIBS) $(LIBS)
 
 # ---------------------------------------------------------------------------
+# dedicated server (file list from src/unix/Conscript-dedicated): no client, renderer or
+# sound (null/), no SDL or GL; -DDEDICATED -DC_ONLY as id built it
+
+DED_FILES = null/null_client null/null_input null/null_snddma \
+            server/sv_bot server/sv_ccmds server/sv_client server/sv_game server/sv_init \
+            server/sv_main server/sv_net_chan server/sv_snapshot server/sv_world \
+            qcommon/cm_load qcommon/cm_patch qcommon/cm_polylib qcommon/cm_test qcommon/cm_trace \
+            qcommon/cmd qcommon/common qcommon/cvar qcommon/files qcommon/huffman qcommon/md4 \
+            qcommon/msg qcommon/net_chan qcommon/unzip qcommon/vm qcommon/vm_interpreted \
+            game/q_math game/q_shared unix/unix_net unix/unix_shared unix/linux_signals \
+            sdl/sys_sdl sdl/vm_none
+ifeq ($(PLATFORM),linux)
+  DED_FILES += unix/linux_common
+endif
+DED_CFLAGS = $(COMMON_CFLAGS) -DDEDICATED -DC_ONLY -DARCH_STRING=\"$(ARCH)\" $(ZLIB_CFLAGS)
+DED_OBJS   = $(DED_FILES:%=$(B)/ded/%.o) $(BOTLIB:%=$(B)/ded/botlib/%.o)
+
+$(B)/ded/botlib/%.o: CFLAGS_EXTRA = -DBOTLIB
+$(B)/ded/%.o: $(SRC)/%.c
+	@mkdir -p $(dir $@)
+	@echo "  CC      $< (dedicated)"
+	@$(CC) $(DED_CFLAGS) $(CFLAGS_EXTRA) -MMD -c -o $@ $<
+
+$(B)/wolfded: $(DED_OBJS)
+	@echo "  LINK    $@"
+	@$(CC) -o $@ $(DED_OBJS) $(ZLIB_LIBS) -lm -ldl -lpthread
+
+# ---------------------------------------------------------------------------
 # game modules (file lists from src/unix/Conscript-game, Conscript-cgame, Conscript-ui).
 
 GAME_SRC  = game/ai_cast game/ai_cast_characters game/ai_cast_debug game/ai_cast_events \
@@ -200,11 +229,12 @@ MODULES = $(B)/main/qagame.mp.$(ARCH).so $(B)/main/cgame.mp.$(ARCH).so $(B)/main
 
 # ---------------------------------------------------------------------------
 
-all: $(B)/wolfmp $(MODULES)
+all: $(B)/wolfmp $(B)/wolfded $(MODULES)
 
 install: all
 	@mkdir -p $(INSTALLDIR)/main
 	@cp $(B)/wolfmp $(INSTALLDIR)/wolfmp
+	@cp $(B)/wolfded $(INSTALLDIR)/wolfded
 	@cp $(MODULES) $(INSTALLDIR)/main/
 
 clean:
@@ -214,4 +244,4 @@ clean:
 .DEFAULT_GOAL := all
 .SECONDARY:
 
--include $(ENGINE_ALL:.o=.d) $(GAME_OBJS:.o=.d) $(CGAME_OBJS:.o=.d) $(UI_OBJS:.o=.d)
+-include $(ENGINE_ALL:.o=.d) $(DED_OBJS:.o=.d) $(GAME_OBJS:.o=.d) $(CGAME_OBJS:.o=.d) $(UI_OBJS:.o=.d)

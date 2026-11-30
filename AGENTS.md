@@ -29,7 +29,8 @@ rtcw/
   tools/extract_data.py  `make data`: copies the game data from an install, or unpacks it from the CD image
   .github/workflows/build.yml  CI: compile on Linux (gcc, clang, x86_64 + aarch64) and macOS; no game data
   wolfsp             built single player engine (renderer, client, server, botlib in one binary)
-  wolfmp             built multiplayer engine (client + listen/dedicated server)
+  wolfmp             built multiplayer engine (client + listen server)
+  wolfded            built multiplayer dedicated server (no client, renderer, sound, SDL or GL)
   main/              game data and the built game modules: local only, git-ignored, NEVER commit or publish
     pak0.pk3 sp_pak1.pk3 sp_pak2.pk3   id's single player paks (from make data)
     mp_pak0-2.pk3    the multiplayer paks (the SP engine doesn't load mp_*; wolfmp loads pak0 + mp_*)
@@ -98,6 +99,8 @@ make run ARGS="+set r_fullscreen 0 +spdevmap escape1"
 ./run.sh +set r_mode -1 +set r_customwidth 1920 +set r_customheight 1080
 make run-mp                            # multiplayer (./run-mp.sh)
 ./run-mp.sh +set g_warmup 0 +devmap mp_beach   # a listen server; the limbo menu picks team / class
+make run-ded                           # dedicated server on mp_beach (ARGS="+map mp_depot" for another)
+./wolfded +set net_port 27961 +map mp_beach    # then: ./wolfmp +connect 127.0.0.1:27961
 ```
 
 - Defaults are vanilla: `r_mode 3` (640x480) **fullscreen**, the intro cinematic (`wolfintro.RoQ`)
@@ -344,10 +347,16 @@ identical; the edits carry the same `SDL port` comments). MP-specific:
 - `game/bg_animation.c:BG_GetConditionValue` casts the address of an `int[2]` with `(intptr_t)`
   (vanilla reads the truncated address there; kept).
 - `unix/linux_common.c` includes `<string.h>` (Linux; SP's already did).
+- `sdl/sys_sdl.c` declares `InitSig` (`unix/linux_signals.c`) for the dedicated build.
 - `src/sdl/sdl_input.c` always defines `in_subframe` (MP's `unix_shared.c` references it on macOS).
 - `client/cl_main.c` (SP and MP): `startMultiplayer` / `startSingleplayer` run `./wolfmp` /
   `./wolfsp` (were `WolfMP.exe`, `./wolf.x86`, ...).
-- Not built: the dedicated server (`Conscript-dedicated`) and `mp_bin.pk3` packing. The auto-update,
+- Dedicated server `wolfded` (`Makefile.sdl`, id's `Conscript-dedicated` list): `null/` client,
+  input and sound, `-DDEDICATED -DC_ONLY`, `sdl/sys_sdl.c` without the agent hooks, links only zlib
+  (no SDL, GL). It reads the console from stdin (tty console unless `+set ttycon 0`), writes
+  `main/wolfconfig_mp.cfg` (the same file as `wolfmp`, as in vanilla), and loads `main/qagame.mp.<arch>.so`. Tested: a `wolfmp` client
+  connects over UDP, joins a team and spawns.
+- Not built: `mp_bin.pk3` packing. The auto-update,
   master server and CD key authorization code is built unchanged and untested (it needs id's
   servers). Tested: local listen servers (`devmap`).
 

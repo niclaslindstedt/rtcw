@@ -1192,7 +1192,7 @@ extern huffman_t clientHuffTables;
 #define SYS_DLLNAME_UI_SHIFT 5
 #define SYS_DLLNAME_UI "zndrud}=;3iqq"
 
-#elif defined( __linux__ ) || defined( USE_SDL ) // SDL port: also macOS (only the pure server's mp_bin.pk3 check uses these)
+#elif defined( __linux__ ) || ( defined( __APPLE__ ) && defined( __MACH__ ) ) // SDL port: also macOS (only the pure server's mp_bin.pk3 check uses these)
 
 // qagame.mp.i386.so
 #define SYS_DLLNAME_QAGAME_SHIFT 6
