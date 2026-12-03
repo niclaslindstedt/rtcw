@@ -5,6 +5,9 @@ Accepts, in this order of preference:
   * an installed game: a directory with Main/ (or main/) holding pak0.pk3, sp_pak*.pk3, ...
   * the retail CD image (.iso, e.g. RCWUSA.iso) or its Setup/Setup.exe: the files are inside a
     Wise installer; they are unpacked without running it (no Wine, no mounting).
+  * an official update, e.g. Wolf_Update_1_41.zip or the Wolf_Update_1_41.exe inside it: that
+    installer is a zip archive behind an exe stub; its .pk3 files are copied (mp_pak5.pk3,
+    mp_bin.pk3). Run it after the CD or install: it only adds paks.
 
 Only the files the installer puts in Main/ are written (pak0.pk3, sp_pak1-2.pk3, mp_pak0-2.pk3,
 autoexec.cfg, hunkusage.dat, scripts/translation.cfg), plus rtcwkey from an install, if present.
@@ -12,6 +15,7 @@ Pak names are lowercased. Nothing here is ever part of the repository.
 
   tools/extract_data.py ~/Games/rtcw            # a directory with an install or an .iso
   tools/extract_data.py ~/Games/rtcw/RCWUSA.iso --dest main
+  tools/extract_data.py ~/Downloads/Wolf_Update_1_41.zip    # add the 1.41 update's paks
 
 How the CD is read (stdlib only): the ISO 9660 directory tree gives the extent of Setup/Setup.exe.
 After its small PE stub, a Wise installer stores each file as a raw deflate stream followed by
@@ -21,11 +25,13 @@ inflated in turn and kept when its CRC-32 matches a Main/ entry of the script.
 """
 
 import argparse
+import io
 import mmap
 import os
 import shutil
 import struct
 import sys
+import zipfile
 import zlib
 
 SECTOR = 2048
@@ -197,6 +203,26 @@ def copy_install(src, dest):
     return True
 
 
+def extract_zip(source, dest, label):
+    """Copy the .pk3 files of a zip archive (an update, or the exe/zip inside it). True if any."""
+    found = False
+    with zipfile.ZipFile(source) as z:
+        for info in z.infolist():
+            name = info.filename.replace("\\", "/")
+            base = os.path.basename(name)
+            if base.lower().endswith(".pk3"):
+                out = os.path.join(dest, base.lower())
+                with z.open(info) as src, open(out, "wb") as dst:
+                    shutil.copyfileobj(src, dst)
+                print(f"extract {label}:{name} -> {out}")
+                found = True
+            elif base.lower().endswith((".exe", ".zip")):
+                data = z.read(info)
+                if zipfile.is_zipfile(io.BytesIO(data)):
+                    found |= extract_zip(io.BytesIO(data), dest, f"{label}:{name}")
+    return found
+
+
 def extract_image(path, dest):
     with open(path, "rb") as f:
         m = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
@@ -229,6 +255,10 @@ def main():
         src = os.path.join(src, images[0])
     if not os.path.isfile(src):
         sys.exit(f"{src}: not found (set GAMEDIR=...)")
+    if zipfile.is_zipfile(src):     # an update (also a zip behind a Wise exe stub)
+        if not extract_zip(src, a.dest, os.path.basename(src)):
+            sys.exit(f"{src}: no .pk3 files in this archive")
+        return
     extract_image(src, a.dest)
 
 

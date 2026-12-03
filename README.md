@@ -31,6 +31,7 @@ copy of the game, an installed game or the retail CD image:
     make data GAMEDIR=/path/to/RCWUSA.iso    # main/pak0.pk3, sp_pak1.pk3, sp_pak2.pk3, ...
 
 The CD's Wise installer is unpacked by `tools/extract_data.py` (Python 3, no Wine needed).
+Official updates add their paks the same way: `make data GAMEDIR=~/Downloads/Wolf_Update_1_41.zip`.
 
 ## Build and run
 

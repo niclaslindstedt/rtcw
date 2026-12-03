@@ -79,6 +79,17 @@ The GPL sources are SP 1.41 and MP 1.41b; the retail CD is 1.0 (no `sp_pak3`/`sp
 all 25 campaign maps, save/load; the MP menu and all 8 MP maps for both teams (one UI edit, see
 Deviations). Paks from an installed patched game are copied too (`make data` takes all `Main/*.pk3`).
 
+Official updates: `make data GAMEDIR=~/Downloads/Wolf_Update_1_41.zip` (or the `.exe` inside it)
+adds the update's paks. Its installer is a zip behind a Wise exe stub; `extract_data.py` copies the
+`.pk3` entries. The 1.41 update (Dec 2002) is multiplayer only: `mp_pak5.pk3` (77 files: the 1.41
+`ui_mp` menus, translations) and `mp_bin.pk3` (id's x86 Windows/Linux cgame/ui, unused by this
+port); the rest is Windows executables and PunkBuster. With it, the MP UI loads id's 1.41
+`ui_mp/ingame.txt` (main menu included; the `_UI_Init` workaround stays inactive). Its
+`menus.txt` also lists `ui_mp/pbinfo.menu` and `ui_mp/mods.menu`, which are in none of these paks:
+they come from earlier updates' paks (`mp_pak3`/`mp_pak4`) that this one assumes; the engine
+skips them. Tested with it: the MP main menu, all 8 maps for both teams, SP unchanged (SP doesn't
+load `mp_*`). It doesn't make pure servers work (`mp_bin.pk3` holds x86 modules only).
+
 Without the full game (e.g. in the cloud or CI) there is nothing to run. CI only compiles.
 
 ## Build and run
