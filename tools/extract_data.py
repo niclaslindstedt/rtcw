@@ -40,35 +40,69 @@ SECTOR = 2048
 # ---------------------------------------------------------------------------
 # ISO 9660
 
-def iso_find(m, path):
-    """(offset, size) of a file in an ISO 9660 image; path components match case-insensitively."""
-    pvd = 16 * SECTOR
-    if m[pvd + 1:pvd + 6] != b"CD001":
+def iso_trees(m):
+    """(descriptor offset, name encoding) of each directory tree: the primary one, then Joliet's
+    (some images keep only mangled 8.3 names such as SETUP_E4 in the primary tree and the real
+    names in Joliet's)."""
+    if m[16 * SECTOR + 1:16 * SECTOR + 6] != b"CD001":
         raise ValueError("not an ISO 9660 image")
-    root = m[pvd + 156:pvd + 156 + 34]
-    extent, size = struct.unpack_from("<I", root, 2)[0], struct.unpack_from("<I", root, 10)[0]
+    trees = [(16 * SECTOR, "latin-1")]
+    sector = 17
+    while m[sector * SECTOR + 1:sector * SECTOR + 6] == b"CD001" and m[sector * SECTOR] != 255:
+        vd = sector * SECTOR
+        if m[vd] == 2 and m[vd + 88:vd + 90] == b"%/":       # Joliet: UCS-2 names
+            trees.append((vd, "utf-16-be"))
+        sector += 1
+    return trees
+
+
+def iso_entries(m, extent, size, encoding):
+    """(name, offset, size, is_dir) of each record of a directory."""
+    pos, end = extent * SECTOR, extent * SECTOR + size
+    while pos < end:
+        reclen = m[pos]
+        if reclen == 0:                                      # records don't cross sectors
+            pos = (pos // SECTOR + 1) * SECTOR
+            continue
+        ext, sz = struct.unpack_from("<I", m, pos + 2)[0], struct.unpack_from("<I", m, pos + 10)[0]
+        flags, namelen = m[pos + 25], m[pos + 32]
+        raw = m[pos + 33:pos + 33 + namelen]
+        if raw not in (b"\x00", b"\x01"):
+            name = raw.decode(encoding, "replace").split(";")[0].rstrip(".")
+            yield name, ext, sz, bool(flags & 2)
+        pos += reclen
+
+
+def iso_lookup(m, path):
+    """(extent, size, is_dir, encoding) of a path in an ISO 9660 image, components matched
+    case-insensitively, in the first tree that has it."""
     parts = [p for p in path.replace("\\", "/").split("/") if p]
-    for i, part in enumerate(parts):
-        found = None
-        pos, end = extent * SECTOR, extent * SECTOR + size
-        while pos < end:
-            reclen = m[pos]
-            if reclen == 0:                                  # records don't cross sectors
-                pos = (pos // SECTOR + 1) * SECTOR
-                continue
-            ext, sz = struct.unpack_from("<I", m, pos + 2)[0], struct.unpack_from("<I", m, pos + 10)[0]
-            flags, namelen = m[pos + 25], m[pos + 32]
-            name = m[pos + 33:pos + 33 + namelen].decode("latin-1").split(";")[0].rstrip(".")
-            if name.lower() == part.lower():
-                found = (ext, sz, flags & 2)
+    for pvd, encoding in iso_trees(m):
+        root = m[pvd + 156:pvd + 156 + 34]
+        node = (struct.unpack_from("<I", root, 2)[0], struct.unpack_from("<I", root, 10)[0], True)
+        for part in parts:
+            if not node or not node[2]:
+                node = None
                 break
-            pos += reclen
-        if not found:
-            return None
-        extent, size, isdir = found
-        if i < len(parts) - 1 and not isdir:
-            return None
-    return extent * SECTOR, size
+            node = next(((e, sz, d) for n, e, sz, d in iso_entries(m, *node[:2], encoding)
+                         if n.lower() == part.lower()), None)
+        if node:
+            return node + (encoding,)
+    return None
+
+
+def iso_find(m, path):
+    """(offset, size) of a file in an ISO 9660 image, or None."""
+    node = iso_lookup(m, path)
+    return (node[0] * SECTOR, node[1]) if node and not node[2] else None
+
+
+def iso_list(m, path):
+    """(name, offset, size) of the files in a directory of an ISO 9660 image ([] if none)."""
+    node = iso_lookup(m, path)
+    if not node or not node[2]:
+        return []
+    return [(n, e * SECTOR, sz) for n, e, sz, d in iso_entries(m, node[0], node[1], node[3]) if not d]
 
 
 # ---------------------------------------------------------------------------
@@ -231,7 +265,20 @@ def extract_image(path, dest):
         else:
             loc = iso_find(m, "Setup/Setup.exe")
             if not loc:
-                sys.exit(f"{path}: no Setup/Setup.exe on this image")
+                # the Platinum edition's first disc: the single player paks lie loose in
+                # Setup/Data/Main (sp_pak1-4.pk3; pak0.pk3 and the multiplayer paks are not on it)
+                paks = [(n.lower(), o, sz) for n, o, sz in iso_list(m, "Setup/Data/Main")
+                        if n.lower().endswith(".pk3")]
+                if not paks:
+                    sys.exit(f"{path}: no Setup/Setup.exe and no Setup/Data/Main/*.pk3 on this image")
+                for name, off, sz in paks:
+                    print(f"copy {name} ({sz} bytes)")
+                    with open(os.path.join(dest, name), "wb") as out:
+                        out.write(m[off:off + sz])
+                if not os.path.exists(os.path.join(dest, "pak0.pk3")):
+                    print("note: this disc has no pak0.pk3 or multiplayer paks; add them from the "
+                          "retail CD or an install (make data GAMEDIR=...)")
+                return
             start, size = loc
         if m[start:start + 2] != b"MZ":
             sys.exit(f"{path}: Setup.exe is not a Windows executable")

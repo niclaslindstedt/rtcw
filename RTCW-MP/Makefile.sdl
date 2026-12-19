@@ -126,7 +126,10 @@ $(B)/engine/%.a:
 	@rm -f $@
 	@ar rcs $@ $^
 
-$(B)/engine/botlib/%.o: CFLAGS_EXTRA = -DBOTLIB
+# SDL port: no auto-vectorizing in botlib: its GetMemory blocks are only 8-byte aligned and GCC
+# emits aligned 16-byte stores (movaps) into them (SIGSEGV in l_precomp.c:PC_Directive_define
+# while the UI parses its menus, on x86_64 Linux)
+$(B)/engine/botlib/%.o: CFLAGS_EXTRA = -DBOTLIB -fno-tree-vectorize
 
 $(B)/engine/%.o: $(SRC)/%.c
 	@mkdir -p $(dir $@)
@@ -160,7 +163,10 @@ endif
 DED_CFLAGS = $(COMMON_CFLAGS) -DDEDICATED -DC_ONLY -DARCH_STRING=\"$(ARCH)\" $(ZLIB_CFLAGS)
 DED_OBJS   = $(DED_FILES:%=$(B)/ded/%.o) $(BOTLIB:%=$(B)/ded/botlib/%.o)
 
-$(B)/ded/botlib/%.o: CFLAGS_EXTRA = -DBOTLIB
+# SDL port: no auto-vectorizing in botlib: its GetMemory blocks are only 8-byte aligned and GCC
+# emits aligned 16-byte stores (movaps) into them (SIGSEGV in l_precomp.c:PC_Directive_define
+# while the UI parses its menus, on x86_64 Linux)
+$(B)/ded/botlib/%.o: CFLAGS_EXTRA = -DBOTLIB -fno-tree-vectorize
 $(B)/ded/%.o: $(SRC)/%.c
 	@mkdir -p $(dir $@)
 	@echo "  CC      $< (dedicated)"

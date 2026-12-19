@@ -73,6 +73,15 @@ files are inside a Wise installer (`Setup/Setup.exe`); `tools/extract_data.py` u
 running it: it reads the ISO 9660 directory, inflates the installer's deflate streams and names
 them by matching each stream's CRC-32 with the WiseScript's install entries. That takes ~3 s and
 writes what the installer puts in `Main/`. From an installed game it copies `Main/*.pk3` instead.
+Images whose ISO 9660 tree holds only mangled 8.3 names (`SETUP_E4` for `Setup.exe`, as some
+retail rips have) are read through their Joliet tree. The Platinum edition's first disc has no
+installer for RTCW: its `Setup/Data/Main/sp_pak1-4.pk3` are copied as they are (`sp_pak3`/`sp_pak4`
+are the 1.3x/1.41 single player updates); it has no `pak0.pk3` or multiplayer paks, so run
+`make data` with the retail CD (or an install) first and the Platinum disc after it.
+
+Without a display or GPU (a cloud Linux container) everything runs: `make`, `make data` from an
+image, and `tools/agentshot.py` (it starts `xvfb-run` itself; Mesa llvmpipe renders). Install
+`build-essential libsdl2-dev zlib1g-dev libgl-dev xvfb xauth libgl1-mesa-dri` first.
 
 The GPL sources are SP 1.41 and MP 1.41b; the retail CD is 1.0 (no `sp_pak3`/`sp_pak4`,
 `mp_pak3-5`, `mp_bin` from the patches). Everything tested so far works with the 1.0 paks: SP menus,
@@ -214,6 +223,9 @@ success. A run takes about 4-5 s.
     picture. Without it the frame times and the random seeds follow the wall clock and runs
     differ. The game then runs faster than real time, so the bench numbers mean nothing. The
     result JSON gets `agentstep_ms`.
+  - The first sample of a map reads time 0.3 (the server runs frames while spawning). The AI casts
+    (`ai_soldier`, `ai_zombie`, ...) join as clients a few frames later, so they are missing from a
+    dump at 0.
   - In single player the world waits on the briefing screen until `agent_pregame` starts the level,
     so the AI begins moving a little after time 0. The server runs at `sv_fps` 20: game time moves
     in 50 ms steps.
@@ -348,6 +360,13 @@ Agent tooling (debug aids, not original; none of it changes game or renderer beh
   pointers (were `(int)` casts).
 
 Engine and game edits (64-bit and toolchain; each marked `SDL port`):
+- `client/cl_main.c:CL_RefPrintf` (SP): `vsnprintf` into its 4 KB buffer (was `vsprintf`; Mesa lists
+  more than 4 KB of GL extensions, which `GfxInfo_f` prints, and `_FORTIFY_SOURCE` aborted). MP's
+  1.41b code already used `Q_vsnprintf`.
+- `Makefile.sdl`: botlib is built with `-fno-tree-vectorize` (SP, MP and the dedicated server):
+  `l_memory.c:GetMemory` blocks are only 8-byte aligned and GCC's vectorizer stores 16 bytes aligned
+  into them, a SIGSEGV in `l_precomp.c:PC_Directive_define` when the UI parses its menus on x86_64
+  Linux.
 - `botlib/be_aas_route.c`: the route cache (`maps/*.rcd`, 64 in pak0) holds `aas_routingcache_t`
   records in the 32-bit memory layout (3 pointers); `AAS_ReadCache`/`AAS_WriteCache` convert them
   (it crashed reading the retail files). `AAS_DecompressVis` end pointer without an int cast.
