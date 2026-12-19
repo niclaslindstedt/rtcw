@@ -206,7 +206,7 @@ success. A run takes about 4-5 s.
   or the item name (`"Mauser Rifle"`).
 - Other options: `--width/--height` (default 640x480, any size via `r_mode -1`), `--fov` (`cg_fov`),
   `--nohud` (`cg_draw2D 0`), `--skill` (`g_gameskill` 0-3), `--maxfps` (`com_maxfps`),
-  `--windowed`, `--timeout`, `--demo` (timedemo of a recorded demo; none ship with the game).
+  `--windowed`, `--timeout`, `--game` (`fs_game`; the mod's game modules must be built for this CPU), `--demo` (timedemo of a recorded demo; none ship with the game).
 - Headless Linux (no `DISPLAY`/`WAYLAND_DISPLAY`, e.g. a cloud container with no GPU): the tool runs
   the engine under `xvfb-run` by itself, and Mesa's llvmpipe renders the GL frames on the CPU
   (packages `xvfb xauth libgl1-mesa-dri`). The JSON's `state.gl_renderer` says `llvmpipe`.
@@ -252,7 +252,8 @@ JSON fields:
   `tr_cmds.c:R_PerformanceCounters`): `shaders`, `surfaces`, `leafs`, `vertexes`, `triangles`,
   `triangles_total` (all passes), `texture_mb`, the patch/md3 cull counts, dlight and flare counts,
   and the scene contents cgame added (`refentities`, `dlights`, `polys`, `polyverts`), `view_cluster`.
-- `state`: map, in_game, `cls_state` / `key_catchers` / `ui_menu` (client state, `KEYCATCH_*`,
+- `state`: the player **in the captured frame** (`agent_capture`'s state file; `bench_state` holds the
+  same fields at the end of the bench): map, in_game, `cls_state` / `key_catchers` / `ui_menu` (client state, `KEYCATCH_*`,
   `ui/ui_public.h:uiMenuCommand_t`), origin, eye, angles, `setpos`, velocity, weapon, health, armor,
   `ammo` / `ammoclip` (by ammo index, `bg_misc.c:BG_FindAmmoForWeapon`), `weapons_owned`, score,
   `skill` (g_gameskill), time, paused, view leaf/cluster/area/contents, resolution, refdef rect,
@@ -266,7 +267,7 @@ JSON fields:
 | `getpos` | Print the current position as a `setpos ...` line. |
 | `agent_when_ready <cmds>` | Run `<cmds>` once in the game (first snapshot, 3D view drawn, no menu or console) and `agent_settle` (default 10) more frames have passed. |
 | `agent_sleep <frames> <cmds>` | Run `<cmds>` after N rendered frames. Quote multiple commands: `agent_sleep 10 "give MP40; weapon 3"`. |
-| `agent_capture <file.png>` | Write the next finished frame as a PNG at native resolution (`.bmp` also works). |
+| `agent_capture <file.png> [state.json]` | Write the next finished frame as a PNG at native resolution (`.bmp` also works); with a second path, also write the state JSON (`{"state": {...}}`) of that same frame. |
 | `agent_bench <frames> <file.json>` | Measure the next N frames and write bench + state JSON (also prints a summary line). |
 | `agent_info [file.json]` | Write the state JSON (or print to stdout) and print a `setpos` line. |
 | `agent_pause [0\|1]` | Freeze the world: sets `cl_paused` (what the in-game menus do). |
@@ -301,6 +302,25 @@ You can also drive the engine by hand:
 `./wolfsp +safe +set vid_hidden 1 +set s_initsound 0 +set com_introplayed 1 +set agent_pregame 1 +spdevmap escape1 +agent_when_ready exec agent/x.cfg`.
 Write the cfg into `main/agent/` and end it with `agent_quit`. Always make sure no `wolfsp`
 process is left running (`pkill -x wolfsp`).
+
+### The same in every reference (`../quake`, `../quake2`, `../quake3`, `../rtcw`)
+
+The four reference repos keep one agent interface; this table is the same in each AGENTS.md, so keep
+them in step when one changes. Where a game differs, the cell says how.
+
+| Piece | Quake | Quake II | Quake III | RtCW |
+|---|---|---|---|---|
+| `agentshot.py` map run: `--map --pos --angles --weapon --skill --fov --nohud --settle --bench --pause --cmd --width --height --show --sound --timeout --out` | yes | yes | yes (`--skill` is the bots' skill) | yes |
+| `--demo` (timedemo + a capture) | yes | yes | yes | yes |
+| `--game` (a mission pack or mod beside the base folder) | `-game` | `game` | `fs_game` | `fs_game` |
+| `--ents`, `--ents-filter`, `--shot-at` (game time, s) | `sv.time` (map loads at 1.2) | level time (first frame 0.2) | since map start | since map start |
+| `--fixed` (runs repeat byte for byte) | `-agentstep` + 1/72 s | `fixedtime` MS | `-agentstep` MS | `-agentstep` MS |
+| `state` = the screenshot's frame, `bench_state` = end of the bench | yes | yes | yes | yes |
+| Headless Linux with no display | software and GL run (SDL offscreen) | soft runs offscreen; GL starts `xvfb-run` itself | starts `xvfb-run` itself | starts `xvfb-run` itself |
+| Commands `setpos getpos agent_when_ready agent_sleep agent_capture <png> [state.json] agent_bench agent_info agent_quit agent_ents agent_at agent_key agent_loadtimes` | yes | yes | yes | yes |
+| Pausing the world | vanilla `pause` (`pausable 1`) | vanilla `pause` | `agent_pause` | `agent_pause` |
+| Hiding the HUD | vanilla `viewsize 120` | `agent_hud 0` | vanilla `cg_draw2D 0` | vanilla `cg_draw2D 0` |
+| Game-specific extras | `--renderer soft\|gl` | `--renderer soft\|gl` | `--bots`, `--gametype`, `--maxfps`, `--windowed` | `--mp --team --class`, `--save/--load`, `agent_pregame`, `agent_team`, `--maxfps`, `--windowed` |
 
 ## Deviations from upstream id source
 
