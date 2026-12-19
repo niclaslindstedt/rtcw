@@ -67,7 +67,7 @@ int Agent_Module_WriteEnts( const char *path, const char *prefix, const char *ma
 	}
 	fprintf( f, "{" );
 	Agent_JsonString( f, "map", map );
-	fprintf( f, "\"skill\": %d, \"gametype\": %d, \"time\": %.17g, \"level_time_ms\": %d, ",
+	fprintf( f, "\"skill\": %d, \"gametype\": %d, \"time\": %.17g, \"level_time_ms\": %d, \"source\": \"game\", ",
 			 g_gameskill.integer, g_gametype.integer, Agent_Module_LevelTime(), level.time );
 	Agent_JsonString( f, "filter", prefix );
 	fprintf( f, "\"entities\": [" );

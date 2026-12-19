@@ -206,7 +206,7 @@ success. A run takes about 4-5 s.
   or the item name (`"Mauser Rifle"`).
 - Other options: `--width/--height` (default 640x480, any size via `r_mode -1`), `--fov` (`cg_fov`),
   `--nohud` (`cg_draw2D 0`), `--skill` (`g_gameskill` 0-3), `--maxfps` (`com_maxfps`),
-  `--windowed`, `--timeout`, `--game` (`fs_game`; the mod's game modules must be built for this CPU), `--demo` (timedemo of a recorded demo; none ship with the game).
+  `--windowed`, `--timeout`, `--game` (`fs_game`; the mod's game modules must be built for this CPU; `agent_ents` under a mod's own qagame writes only the fields the engine shares, `"source": "engine"` below), `--demo` (timedemo of a recorded demo; none ship with the game).
 - Headless Linux (no `DISPLAY`/`WAYLAND_DISPLAY`, e.g. a cloud container with no GPU): the tool runs
   the engine under `xvfb-run` by itself, and Mesa's llvmpipe renders the GL frames on the CPU
   (packages `xvfb xauth libgl1-mesa-dri`). The JSON's `state.gl_renderer` says `llvmpipe`.
@@ -273,7 +273,7 @@ JSON fields:
 | `agent_pause [0\|1]` | Freeze the world: sets `cl_paused` (what the in-game menus do). |
 | `agent_key <key>` | Press and release a key (key names as for `bind`: `MOUSE1`, `ESCAPE`, `SPACE`, ...). |
 | `agent_quit` | Exit immediately: no `wolfconfig.cfg` write. |
-| `agent_ents <file.json> [prefix]` | Write every in-use game entity (only those whose classname starts with `prefix`, if given) as JSON and print `agent_ents: N entities -> file`. Needs a local server. Read-only. Shape below. |
+| `agent_ents <file.json> [prefix]` | Write every in-use game entity (only those whose classname starts with `prefix`, if given) as JSON and print `agent_ents: N entities -> file`. Needs a local server. Read-only. Shape below. A mod's own qagame (no agent code): the fields the engine shares (`"source": "engine"`, below). |
 | `agent_at <seconds> <cmds>` | Run `<cmds>` once the game time (seconds since the map started: `level.time - level.startTime`) reaches `<seconds>`; checked after every engine frame; fires at once if already past. Up to 32 pending, run in the order queued; waits while no local game runs, so it can be queued before the map: `+exec` a cfg of `agent_at 0 agent_ents /tmp/e.json` lines. The rest of the line is the command (quotes are not kept). |
 | `agent_loadtimes 0\|1` | GE timing addition. With 1, the first frame drawn in a newly loaded map prints the map's load by stage, in ms: `load: <stage> <ms> ms <count>x` and `load: total`. Stages as in `../quake3`: `sv.start`, `sv.shutdown`, `sv.fs`, `sv.world` (the collision map), `sv.game` (qagame and its entities), `sv.settle`, `sv.end`, `cl.gamestate`, `cl.downloads`, `cl.renderer`, `cl.sound`, `cl.ui`, `cl.flush`, `cl.load`, `cl.cgvm`, `cg.init`, `cg.cmap`, `cg.sounds`, `cg.world` (the renderer's map), `cg.media` (the rest of cgame's init), `frame.first`. Set it before the map loads: `./wolfsp +safe +set vid_hidden 1 +set s_initsound 0 +set com_introplayed 1 +set agent_loadtimes 1 +spdevmap escape1 +agent_when_ready agent_quit`. |
 | `-agentstep <ms>` (command-line option) | Every main-loop pass advances `Sys_Milliseconds` by exactly `<ms>` (a fake clock, no wall time), so frame times and the clock-taken random seeds (`G_InitGame`'s `srand`, `SV_SpawnServer`'s checksum feed) repeat. `com_maxfps` must allow `<ms>` frames (`1000 / com_maxfps <= ms`) or `Com_Frame` waits forever. Keep sound off (`s_initsound 0`). |
@@ -282,7 +282,7 @@ JSON fields:
 | `+set vid_hidden 1` | Create the window hidden; rendering and capture still work; hardware gamma is not applied. |
 
 `agent_ents` JSON: `{"map", "skill" (g_gameskill), "gametype", "time" (seconds since the map started),
-"level_time_ms" (the game's `level.time`), "filter", "entities": [{"num" (entity number), "classname",
+"level_time_ms" (the game's `level.time`), "source", "filter", "entities": [{"num" (entity number), "classname",
 "targetname", "target", "model", "model2", "aiName" (strings, `""` when unset), "origin"
 (`r.currentOrigin`), "angles" (a client's view angles, else `r.currentAngles`), "mins", "maxs",
 "velocity" (a client's `ps.velocity`, else `s.pos.trDelta`), "health", "takedamage", "eType", "trType",
@@ -291,7 +291,20 @@ JSON fields:
 "enemy" (entity number or -1), "spawnflags", "aiCharacter", "aiInactive", "pm_type" (clients and AI
 casts, else -1), "weapon", "team" (clients, else -1)}]}`. Floats are written with 9 significant
 digits (round-trip exact), NaN/inf as `null`. The AI casts are clients (entities 1-63 in single
-player; classname `ai_soldier`, `ai_zombie`, ...).
+player; classname `ai_soldier`, `ai_zombie`, ...). `"source"` is `"game"` when the qagame built
+from this source wrote it.
+
+**Any mod (`"source": "engine"`).** A mod's own qagame (no `Agent_Module_WriteEnts`) gets what the
+engine shares with every game module (`sharedEntity_t`: `entityState_t` + `entityShared_t`, a
+client's `playerState_t`, the client slots), with the same keys: num, model (a brush model's `*N`),
+origin, angles, mins, maxs, velocity, eType, trType, contents, onground, groundentity, frame,
+weapon, and for clients pm_type, team (`PERS_TEAM`) and health (`STAT_HEALTH`). The rest is
+`null`, including `level_time_ms`; classname is `player` for the player and `null` for the AI casts
+and bots. `time` (and `agent_at`) run on the engine's clock from the game's start (the `sv.game`
+load stage). A prefix filter can only match `player`. An entity is in use when its `s.number` is
+its own number (the game clears a freed one). Checked with this source's qagame built without the
+agent code: every non-null field matched the full dump on escape1 (815 and 804 entities at 1 s and
+3 s) and on mp_beach (430), and the times matched.
 
 Vanilla commands that are useful here: `god`, `notarget`, `noclip`, `give <item>|all|weapons|ammo|health`,
 `weapon <n>`, `spmap`/`spdevmap`, `savegame`/`loadgame`, `viewpos`, `cg_fov`, `cg_draw2D 0`,
@@ -315,6 +328,7 @@ them in step when one changes. Where a game differs, the cell says how.
 | `--game` (a mission pack or mod beside the base folder) | `-game` | `game` | `fs_game` | `fs_game` |
 | `--ents`, `--ents-filter`, `--shot-at` (game time, s) | `sv.time` (map loads at 1.2) | level time (first frame 0.2) | since map start | since map start |
 | `--fixed` (runs repeat byte for byte) | `-agentstep` + 1/72 s | `fixedtime` MS | `-agentstep` MS | `-agentstep` MS |
+| `agent_ents` under a mod's own game code (`"source"`: `"game"` = every field, `"engine"` = only what the engine shares with any game, the rest `null`) | every field in every mod (`entvars_t` is the same in every progs.dat) | mission packs: every field (their library has the agent code); other mods: `"engine"` | Team Arena: every field (its qagame is built from this source); other mods: `"engine"` | other mods: `"engine"` |
 | `state` = the screenshot's frame, `bench_state` = end of the bench | yes | yes | yes | yes |
 | Headless Linux with no display | software and GL run (SDL offscreen) | soft runs offscreen; GL starts `xvfb-run` itself | starts `xvfb-run` itself | starts `xvfb-run` itself |
 | Commands `setpos getpos agent_when_ready agent_sleep agent_capture <png> [state.json] agent_bench agent_info agent_quit agent_ents agent_at agent_key agent_loadtimes` | yes | yes | yes | yes |
@@ -354,6 +368,8 @@ Agent tooling (debug aids, not original; none of it changes game or renderer beh
 - `agent_game.c`: built into qagame (`Makefile.sdl` `GAME_SRC`) against the game's own `g_local.h`,
   exporting `Agent_Module_WriteEnts` and `Agent_Module_LevelTime` for `agent_ents`/`agent_at`;
   read-only. `sys_sdl.c:Sys_LoadDll` remembers the qagame handle and `Sys_GameSymbol` dlsyms into it.
+  A mod's own qagame has neither: `agent_sv.c:Agent_SV_WriteSharedEnts` writes the shared fields and
+  `Agent_SV_LevelTime` (started by the `sv.game` load stage) is the clock.
 - `-agentstep` (opt-in): `sys_sdl.c` advances a fake clock once per main-loop pass, and
   `unix/unix_shared.c:Sys_Milliseconds` returns it while the option is on (the one id file the
   tooling touches, marked `SDL port`). Without the option the clock is unchanged.
