@@ -125,6 +125,7 @@ def parse_args():
     p.add_argument("--windowed", action="store_true",
                    help="render like a window: no overbright lighting (default: like the fullscreen game)")
     p.add_argument("--sound", action="store_true", help="enable sound/music (default: off)")
+    p.add_argument("--game", help="a mod's folder beside main (fs_game); its game modules must be built for this CPU")
     p.add_argument("--ents", metavar="T[,T...]",
                    help="at each game time T (seconds since the map started) write the live entities "
                         "to <out>.ents.<T>.json (agent_ents)")
@@ -195,7 +196,8 @@ def run(args):
     out = os.path.abspath(args.out)
     os.makedirs(os.path.dirname(out), exist_ok=True)
     png, js, log = out + ".png", out + ".json", out + ".log"
-    for f in (png, js):
+    shot_state = out + ".shot.json"   # the state of the screenshot's frame (agent_capture)
+    for f in (png, js, shot_state):
         if os.path.exists(f):
             os.remove(f)
     tag = f"{os.getpid()}"
@@ -213,6 +215,8 @@ def run(args):
                "+set", "r_mode", "-1", "+set", "r_customwidth", str(args.width),
                "+set", "r_customheight", str(height), "+set", "r_swapInterval", "0",
                "+set", "con_notifytime", "0"]
+    if args.game:
+        cmdline += ["+set", "fs_game", args.game]
     if args.fixed:
         # every Com_Frame advances the clock by exactly --fixed ms (sys_sdl.c: -agentstep), so the
         # frame cap must allow frames that long
@@ -284,9 +288,9 @@ def run(args):
             filt = f" {args.ents_filter}" if args.ents_filter else ""
             timed.append(f"agent_at {t:g} agent_ents {name}{filt}")
         last = max(args.ents_times + ([args.shot_at] if args.shot_at is not None else []), default=None)
-        end = [] if args.shot_at is not None else [f"agent_capture {png}"]
+        end = [] if args.shot_at is not None else [f"agent_capture {png} {shot_state}"]
         if args.shot_at is not None:
-            timed.append(f"agent_at {args.shot_at:g} agent_capture {png}")
+            timed.append(f"agent_at {args.shot_at:g} agent_capture {png} {shot_state}")
         quit_cmd = "agent_sleep 3 agent_quit" if last is None else f"agent_at {last:g} agent_sleep 3 agent_quit"
         if args.save:
             end += [f"savegame {args.save}", "agent_sleep 10 agent_quit"]
@@ -394,6 +398,14 @@ def run(args):
         result = json.load(f)
     result["screenshot"] = png if os.path.exists(png) else None
     result["log"] = log
+    # "state" describes the screenshot's frame; the state at the end of the bench is kept
+    # as "bench_state"
+    if os.path.exists(shot_state):
+        with open(shot_state) as f:
+            shot = json.load(f)["state"]
+        os.remove(shot_state)
+        result["bench_state"] = result.get("state")
+        result["state"] = shot
     if args.ents_times:
         result["ents"] = {t: (f if os.path.exists(f) else None) for t, f in args.ents_files.items()}
         missing = [t for t, f in result["ents"].items() if not f]

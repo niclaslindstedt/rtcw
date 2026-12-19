@@ -376,12 +376,21 @@ static void Agent_Sleep_f( void ) {
 	Agent_Queue( atoi( Cmd_Argv( 1 ) ), Agent_ArgsAfter( 1 ) );
 }
 
+// agent_capture <file.png> [state.json]: with a second path, the state JSON of the same frame
+static char capture_state[MAX_OSPATH];
+
 static void Agent_Capture_f( void ) {
 	if ( Cmd_Argc() < 2 ) {
-		Com_Printf( "usage: agent_capture <file.png>\n" );
+		Com_Printf( "usage: agent_capture <file.png> [state.json]\n" );
 		return;
 	}
-	AgentRef_RequestCapture( Agent_ArgsAfter( 0 ) );	// written at the end of the next frame
+	if ( Cmd_Argc() == 3 ) {
+		AgentRef_RequestCapture( Cmd_Argv( 1 ) );	// written at the end of the next frame
+		Q_strncpyz( capture_state, Cmd_Argv( 2 ), sizeof( capture_state ) );
+	} else {
+		AgentRef_RequestCapture( Agent_ArgsAfter( 0 ) );
+		capture_state[0] = 0;
+	}
 	capture_wait = 0;
 }
 
@@ -763,9 +772,22 @@ void Agent_Frame( void ) {
 		}
 	}
 
+	if ( capture_state[0] && !AgentRef_CapturePending() ) {
+		FILE *f = fopen( capture_state, "w" );	// the frame just captured
+		if ( f ) {
+			fprintf( f, "{\n" );
+			Agent_WriteState( f );
+			fprintf( f, "\n}\n" );
+			fclose( f );
+		} else {
+			Com_Printf( "agent_capture: can't write %s\n", capture_state );
+		}
+		capture_state[0] = 0;
+	}
 	if ( AgentRef_CapturePending() && ++capture_wait > 100 ) {
 		Com_Printf( "agent_capture: the capture was not written (no frame reached the renderer)\n" );
 		AgentRef_CancelCapture();
+		capture_state[0] = 0;
 	}
 
 	// delayed commands
