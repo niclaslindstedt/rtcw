@@ -1089,4 +1089,11 @@ extern huffman_t clientHuffTables;
 #define CL_ENCODE_START     12
 #define CL_DECODE_START     4
 
+// GE timing addition: a map's load by stage (sdl/agent.c, agent_loadtimes); reads the clock only
+#ifdef DEDICATED
+#define Agent_LoadStage( stage )
+#else
+void Agent_LoadStage( const char *stage );
+#endif
+
 #endif // _QCOMMON_H_

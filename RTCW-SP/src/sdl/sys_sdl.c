@@ -618,6 +618,31 @@ char *Sys_ConsoleInput( void ) {
 
 /*
 =================
+SDL port: agent tooling (not id code)
+
+Sys_GameSymbol finds a function in the loaded game module (qagame), for sdl/agent.c's
+agent_ents and agent_at, which call sdl/agent_game.c inside the module.
+
+-agentstep <ms> (opt-in, for repeatable agent runs): Sys_Milliseconds (unix/unix_shared.c)
+returns a fake clock that the main loop advances by <ms> before every Com_Frame, so every
+frame advances the game by exactly that time and the random seeds taken from the clock
+repeat. com_maxfps must allow <ms> frames (1000 / com_maxfps <= ms). Without the option
+the clock is the real one.
+=================
+*/
+static void *sys_gameLibrary;
+int sys_agentStep;
+int sys_agentClock = 1;
+
+void *Sys_GameSymbol( const char *name ) {
+	if ( !sys_gameLibrary ) {
+		return NULL;
+	}
+	return dlsym( sys_gameLibrary, name );
+}
+
+/*
+=================
 Sys_UnloadDll
 
 =================
@@ -628,6 +653,9 @@ void Sys_UnloadDll( void *dllHandle ) {
 	if ( !dllHandle ) {
 		Com_Printf( "Sys_UnloadDll(NULL)\n" );
 		return;
+	}
+	if ( dllHandle == sys_gameLibrary ) {
+		sys_gameLibrary = NULL;	// SDL port: agent tooling (Sys_GameSymbol)
 	}
 	dlclose( dllHandle );
 	err = dlerror();
@@ -796,6 +824,9 @@ void *Sys_LoadDll( const char *name,
 	Com_Printf( "Sys_LoadDll(%s) found **vmMain** at  %p  \n", name, *entryPoint ); // bk001212
 	dllEntry( systemcalls );
 	Com_Printf( "Sys_LoadDll(%s) succeeded!\n", name );
+	if ( !strcmp( name, "qagame" ) ) {
+		sys_gameLibrary = libHandle;	// SDL port: agent tooling (Sys_GameSymbol)
+	}
 	return libHandle;
 }
 
@@ -1358,6 +1389,13 @@ int main( int argc, char* argv[] ) {
 	char cwd[MAX_OSPATH];
 	void Sys_SetDefaultCDPath( const char *path );
 
+	// SDL port: agent tooling, fixed clock steps (see Sys_GameSymbol above)
+	for ( i = 1; i < argc - 1; i++ ) {
+		if ( !strcmp( argv[i], "-agentstep" ) ) {
+			sys_agentStep = atoi( argv[i + 1] );
+		}
+	}
+
 	// go back to real user for config loads
 	saved_euid = geteuid();
 	seteuid( getuid() );
@@ -1414,6 +1452,9 @@ int main( int argc, char* argv[] ) {
 #ifdef __linux__
 		Sys_ConfigureFPU();
 #endif
+		if ( sys_agentStep > 0 ) {
+			sys_agentClock += sys_agentStep;	// SDL port: agent tooling (-agentstep)
+		}
 		Com_Frame();
 		Agent_Frame(); // SDL port: delayed agent commands, benchmarks
 	}

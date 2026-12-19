@@ -69,6 +69,12 @@ int curtime;
 int Sys_Milliseconds( void ) {
 	struct timeval tp;
 
+	// SDL port: agent tooling, the fixed clock of -agentstep (sdl/sys_sdl.c)
+	extern int sys_agentStep, sys_agentClock;
+	if ( sys_agentStep > 0 ) {
+		return sys_agentClock;
+	}
+
 	gettimeofday( &tp, NULL );
 
 	if ( !sys_timeBase ) {

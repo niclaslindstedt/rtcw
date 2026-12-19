@@ -155,7 +155,8 @@ GAME_SRC  = game/ai_cast game/ai_cast_characters game/ai_cast_debug game/ai_cast
             game/g_combat game/g_items game/g_main game/g_mem game/g_misc game/g_missile \
             game/g_mover game/g_props game/g_save game/g_script game/g_script_actions \
             game/g_session game/g_spawn game/g_svcmds game/g_syscalls game/g_target game/g_team \
-            game/g_tramcar game/g_trigger game/g_utils game/g_weapon game/q_math game/q_shared
+            game/g_tramcar game/g_trigger game/g_utils game/g_weapon game/q_math game/q_shared \
+            sdl/agent_game
 CGAME_SRC = game/bg_animation game/bg_misc game/bg_pmove game/bg_slidemove cgame/cg_consolecmds \
             cgame/cg_draw cgame/cg_drawtools cgame/cg_effects cgame/cg_ents cgame/cg_event \
             cgame/cg_flamethrower cgame/cg_info cgame/cg_localents cgame/cg_main cgame/cg_marks \

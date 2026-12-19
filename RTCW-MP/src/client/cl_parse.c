@@ -591,6 +591,7 @@ void CL_ParseGamestate( msg_t *msg ) {
 
 	// This used to call CL_StartHunkUsers, but now we enter the download state before loading the
 	// cgame
+	Agent_LoadStage( "cl.gamestate" );	// GE timing addition
 	CL_InitDownloads();
 
 	// make sure the game starts

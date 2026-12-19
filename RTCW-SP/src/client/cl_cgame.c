@@ -494,7 +494,9 @@ intptr_t CL_CgameSystemCalls( intptr_t *args ) { // SDL port: was int (64-bit na
 		SCR_UpdateScreen();
 		return 0;
 	case CG_CM_LOADMAP:
+		Agent_LoadStage( "cg.init" );	// GE timing addition
 		CL_CM_LoadMap( VMA( 1 ) );
+		Agent_LoadStage( "cg.cmap" );	// GE timing addition
 		return 0;
 	case CG_CM_NUMINLINEMODELS:
 		return CM_NumInlineModels();
@@ -591,7 +593,9 @@ intptr_t CL_CgameSystemCalls( intptr_t *args ) { // SDL port: was int (64-bit na
 		S_FadeAllSounds( VMF( 1 ), args[2] );   //----(SA)	added
 		return 0;
 	case CG_R_LOADWORLDMAP:
+		Agent_LoadStage( "cg.sounds" );	// GE timing addition
 		re.LoadWorld( VMA( 1 ) );
+		Agent_LoadStage( "cg.world" );	// GE timing addition
 		return 0;
 	case CG_R_REGISTERMODEL:
 		return re.RegisterModel( VMA( 1 ) );
@@ -959,6 +963,7 @@ void CL_InitCGame( void ) {
 	vmInterpret_t interpret;
 
 	t1 = Sys_Milliseconds();
+	Agent_LoadStage( "cl.load" );	// GE timing addition
 
 	// put away the console
 	Con_Close();
@@ -976,6 +981,7 @@ void CL_InitCGame( void ) {
 		interpret = Cvar_VariableValue( "vm_cgame" );
 	}
 	cgvm = VM_Create( "cgame", CL_CgameSystemCalls, interpret );
+	Agent_LoadStage( "cl.cgvm" );	// GE timing addition
 //	cgvm = VM_Create( "cgame", CL_CgameSystemCalls, Cvar_VariableValue( "vm_cgame" ) );
 	if ( !cgvm ) {
 		Com_Error( ERR_DROP, "VM_Create on cgame failed" );
@@ -986,6 +992,7 @@ void CL_InitCGame( void ) {
 	// use the lastExecutedServerCommand instead of the serverCommandSequence
 	// otherwise server commands sent just before a gamestate are dropped
 	VM_Call( cgvm, CG_INIT, clc.serverMessageSequence, clc.lastExecutedServerCommand, clc.clientNum );
+	Agent_LoadStage( "cg.media" );	// GE timing addition
 //	VM_Call( cgvm, CG_INIT, clc.serverMessageSequence, clc.serverCommandSequence );
 
 	// we will send a usercmd this frame, which

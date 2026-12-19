@@ -562,15 +562,179 @@ static void Agent_BenchFrame( void ) {
 	}
 }
 
+/*
+=============================================================================
+GE timing addition: a map's load by stage (agent_loadtimes)
+=============================================================================
+*/
+
+static cvar_t	*agent_loadtimes;
+
+#define MAX_LOADSTAGES	32
+static struct { char name[32]; double ms; int count; } loadstages[MAX_LOADSTAGES];
+static int		numloadstages;
+static qboolean	loading;
+static double	load_start, load_last;
+
+static void Agent_LoadAdd( const char *stage, double now ) {
+	int i;
+
+	for ( i = 0; i < numloadstages; i++ ) {
+		if ( !strcmp( loadstages[i].name, stage ) ) {
+			break;
+		}
+	}
+	if ( i == numloadstages ) {
+		if ( numloadstages == MAX_LOADSTAGES ) {
+			return;
+		}
+		Q_strncpyz( loadstages[i].name, stage, sizeof( loadstages[i].name ) );
+		loadstages[i].ms = 0;
+		loadstages[i].count = 0;
+		numloadstages++;
+	}
+	loadstages[i].ms += ( now - load_last ) * 1000.0;
+	loadstages[i].count++;
+	load_last = now;
+}
+
+// GE timing addition: called at the end of each load stage; reads the clock only
+void Agent_LoadStage( const char *stage ) {
+	double now;
+
+	if ( !agent_loadtimes || !agent_loadtimes->integer ) {
+		return;
+	}
+	now = Agent_Now();
+	// the server's start begins a load; the gamestate begins one when none runs (a demo)
+	if ( !strcmp( stage, "sv.start" ) || ( !loading && !strcmp( stage, "cl.gamestate" ) ) ) {
+		loading = qtrue;
+		numloadstages = 0;
+		load_start = load_last = now;
+	}
+	if ( !loading ) {
+		return;
+	}
+	Agent_LoadAdd( stage, now );
+}
+
+static void Agent_LoadFinish( void ) {
+	int		i;
+	double	now = Agent_Now();
+
+	Agent_LoadAdd( "frame.first", now );
+	for ( i = 0; i < numloadstages; i++ ) {
+		Com_Printf( "load: %s %.1f ms %ix\n", loadstages[i].name, loadstages[i].ms, loadstages[i].count );
+	}
+	Com_Printf( "load: total %.1f ms\n", ( now - load_start ) * 1000.0 );
+	loading = qfalse;
+}
+
+/*
+=============================================================================
+Entities at a game time (agent_ents, agent_at): read-only, through sdl/agent_game.c
+inside the game module (Sys_GameSymbol)
+=============================================================================
+*/
+
+void *Sys_GameSymbol( const char *name );
+
+typedef int ( *agentWriteEnts_t )( const char *path, const char *prefix, const char *map );
+typedef double ( *agentLevelTime_t )( void );
+
+#define MAX_AT		32
+static struct { double time; char text[1024]; } at_queue[MAX_AT];
+static int		num_at;
+
+// seconds since the map started, or -1 when no local game runs
+static double Agent_LevelTime( void ) {
+	agentLevelTime_t	fn;
+
+	if ( !com_sv_running || !com_sv_running->integer ) {
+		return -1;
+	}
+	fn = (agentLevelTime_t)Sys_GameSymbol( "Agent_Module_LevelTime" );
+	return fn ? fn() : -1;
+}
+
+static void Agent_Ents_f( void ) {
+	agentWriteEnts_t	fn;
+	int					n;
+
+	if ( Cmd_Argc() < 2 ) {
+		Com_Printf( "usage: agent_ents <file.json> [classname-prefix]\n" );
+		return;
+	}
+	if ( !com_sv_running || !com_sv_running->integer ) {
+		Com_Printf( "agent_ents: no local server is running (start a map first)\n" );
+		return;
+	}
+	fn = (agentWriteEnts_t)Sys_GameSymbol( "Agent_Module_WriteEnts" );
+	if ( !fn ) {
+		Com_Printf( "agent_ents: the game module has no Agent_Module_WriteEnts (rebuild it with make)\n" );
+		return;
+	}
+	n = fn( Cmd_Argv( 1 ), Cmd_Argc() > 2 ? Cmd_Argv( 2 ) : "", Cvar_VariableString( "mapname" ) );
+	if ( n < 0 ) {
+		Com_Printf( "agent_ents: cannot write %s\n", Cmd_Argv( 1 ) );
+		return;
+	}
+	Com_Printf( "agent_ents: %i entities -> %s\n", n, Cmd_Argv( 1 ) );
+}
+
+static void Agent_At_f( void ) {
+	if ( Cmd_Argc() < 3 ) {
+		Com_Printf( "usage: agent_at <seconds> <commands>\n" );
+		return;
+	}
+	if ( num_at == MAX_AT ) {
+		Com_Printf( "agent_at: too many pending (%i)\n", MAX_AT );
+		return;
+	}
+	at_queue[num_at].time = atof( Cmd_Argv( 1 ) );
+	Q_strncpyz( at_queue[num_at].text, Cmd_ArgsFrom( 2 ), sizeof( at_queue[num_at].text ) );
+	num_at++;
+}
+
+// runs the queued commands whose time has come, in the order they were queued
+static void Agent_AtFrame( void ) {
+	double	now;
+	int		i, j;
+
+	if ( !num_at ) {
+		return;
+	}
+	now = Agent_LevelTime();
+	if ( now < 0 ) {
+		return;
+	}
+	for ( i = 0; i < num_at; ) {
+		if ( now >= at_queue[i].time ) {
+			Cbuf_AddText( at_queue[i].text );
+			Cbuf_AddText( "\n" );
+			for ( j = i + 1; j < num_at; j++ ) {
+				at_queue[j - 1] = at_queue[j];
+			}
+			num_at--;
+			continue;
+		}
+		i++;
+	}
+}
+
 void Agent_Frame( void ) {
 	int i;
 
 	Agent_HookRenderer();
+	Agent_AtFrame();
 
 	if ( agentRef.frames == last_frames ) {
 		return;		// no frame was rendered this time around
 	}
 	last_frames = agentRef.frames;
+	if ( loading && frame_3d && Agent_InGame() ) {
+		Agent_LoadFinish();		// GE timing addition
+	}
 	frame_render_ms = t_begin > 0 ? ( agentRef.frameEndTime - t_begin ) * 1000.0 : 0;
 	frame_backend_ms = t_end > 0 ? ( agentRef.frameEndTime - t_end ) * 1000.0 : 0;
 
@@ -619,10 +783,13 @@ void Agent_Frame( void ) {
 
 void Agent_Init( void ) {
 	agent_settle = Cvar_Get( "agent_settle", "10", 0 );
+	agent_loadtimes = Cvar_Get( "agent_loadtimes", "0", 0 );	// GE timing addition
 	agent_pregame = Cvar_Get( "agent_pregame", "0", 0 );
 	AgentRef_Init();
 
 	Cmd_AddCommand( "setpos", Agent_SetPos_f );
+	Cmd_AddCommand( "agent_ents", Agent_Ents_f );
+	Cmd_AddCommand( "agent_at", Agent_At_f );
 	Cmd_AddCommand( "getpos", Agent_GetPos_f );
 	Cmd_AddCommand( "agent_when_ready", Agent_WhenReady_f );
 	Cmd_AddCommand( "agent_sleep", Agent_Sleep_f );

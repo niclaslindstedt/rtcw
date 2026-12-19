@@ -1239,5 +1239,12 @@ extern huffman_t clientHuffTables;
 #error unknown OS
 #endif
 
+// GE timing addition: a map's load by stage (sdl/agent.c, agent_loadtimes); reads the clock only
+#ifdef DEDICATED
+#define Agent_LoadStage( stage )
+#else
+void Agent_LoadStage( const char *stage );
+#endif
+
 #endif // _QCOMMON_H_
 

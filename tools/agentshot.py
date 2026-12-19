@@ -12,8 +12,10 @@ Examples
   tools/agentshot.py --map escape1 --no-notarget --settle 600 --out /tmp/fight   # let the guards react
   tools/agentshot.py --demo mydemo --out /tmp/d        # timedemo of main/demos/mydemo.dm_* (none ship)
   tools/agentshot.py --mp --map mp_beach --team allies --class medic --out /tmp/beach   # multiplayer
+  tools/agentshot.py --map escape1 --skill 1 --fixed --no-notarget --ents 0,5 --ents-filter ai_ \
+      --shot-at 5 --out /tmp/e     # /tmp/e.ents.0.json and /tmp/e.ents.5.json (seconds since the map started)
 
-Headless Linux: run under a virtual X server, e.g. xvfb-run -a tools/agentshot.py ... (Mesa llvmpipe).
+Headless Linux: with no DISPLAY the tool runs the engine under xvfb-run (Mesa llvmpipe) by itself.
 
 Outputs <out>.png (native engine resolution), <out>.json (bench + state), <out>.log
 (engine output). Prints the JSON to stdout. Exit status 0 on success.
@@ -25,6 +27,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -122,6 +125,16 @@ def parse_args():
     p.add_argument("--windowed", action="store_true",
                    help="render like a window: no overbright lighting (default: like the fullscreen game)")
     p.add_argument("--sound", action="store_true", help="enable sound/music (default: off)")
+    p.add_argument("--ents", metavar="T[,T...]",
+                   help="at each game time T (seconds since the map started) write the live entities "
+                        "to <out>.ents.<T>.json (agent_ents)")
+    p.add_argument("--ents-filter", metavar="PREFIX", help="only entities whose classname starts "
+                                                            "with PREFIX (e.g. ai_ or func_)")
+    p.add_argument("--shot-at", type=float, metavar="T",
+                   help="take the screenshot at game time T with the world running (instead of after the bench)")
+    p.add_argument("--fixed", nargs="?", type=int, const=10, metavar="MS",
+                   help="fixed clock steps of MS milliseconds (-agentstep, default 10) so a run repeats; "
+                        "the game then runs faster than real time and the bench fps mean nothing")
     p.add_argument("--timeout", type=float, default=90)
     p.add_argument("--out", required=True, help="output path without extension")
     a = p.parse_args()
@@ -131,6 +144,20 @@ def parse_args():
         p.error("--load/--save are single player only")
     if a.angles and not a.pos:
         p.error("--angles requires --pos")
+    a.ents_times = []
+    if a.ents:
+        try:
+            a.ents_times = [float(t) for t in a.ents.split(",") if t.strip()]
+        except ValueError:
+            p.error("--ents takes game times in seconds, e.g. --ents 0,3")
+    if (a.demo or a.load) and (a.ents_times or a.shot_at is not None):
+        p.error("--ents and --shot-at need --map")
+    if a.pause and (a.ents_times or a.shot_at is not None):
+        p.error("--pause stops the game clock that --ents and --shot-at wait on; drop --pause")
+    if a.fixed is not None and a.fixed < 1:
+        p.error("--fixed takes a step of at least 1 ms")
+    if len(a.ents_times) + (a.shot_at is not None) > 31:
+        p.error("at most 31 --ents/--shot-at times in one run")
     return a
 
 
@@ -186,7 +213,12 @@ def run(args):
                "+set", "r_mode", "-1", "+set", "r_customwidth", str(args.width),
                "+set", "r_customheight", str(height), "+set", "r_swapInterval", "0",
                "+set", "con_notifytime", "0"]
-    if args.maxfps:
+    if args.fixed:
+        # every Com_Frame advances the clock by exactly --fixed ms (sys_sdl.c: -agentstep), so the
+        # frame cap must allow frames that long
+        cmdline[1:1] = ["-agentstep", str(args.fixed)]
+        cmdline += ["+set", "com_maxfps", str(max(1, 1000 // args.fixed))]
+    elif args.maxfps:
         cmdline += ["+set", "com_maxfps", str(args.maxfps)]
     if not args.show:
         cmdline += ["+set", "vid_hidden", "1"]
@@ -240,12 +272,31 @@ def run(args):
             f"agent_bench {args.bench} {js}",
             f"agent_sleep {args.bench + 2} exec agent/e{tag}.cfg",
         ])
-        end = [f"agent_capture {png}"]
+        # entity dumps and a timed screenshot are queued before the map loads, so time 0 fires on
+        # the first frame of the level; the run quits once the last one has run
+        timed = []
+        ents_files = {}
+        for t in args.ents_times:
+            name = f"{out}.ents.{t:g}.json"
+            ents_files[f"{t:g}"] = name
+            if os.path.exists(name):
+                os.remove(name)
+            filt = f" {args.ents_filter}" if args.ents_filter else ""
+            timed.append(f"agent_at {t:g} agent_ents {name}{filt}")
+        last = max(args.ents_times + ([args.shot_at] if args.shot_at is not None else []), default=None)
+        end = [] if args.shot_at is not None else [f"agent_capture {png}"]
+        if args.shot_at is not None:
+            timed.append(f"agent_at {args.shot_at:g} agent_capture {png}")
+        quit_cmd = "agent_sleep 3 agent_quit" if last is None else f"agent_at {last:g} agent_sleep 3 agent_quit"
         if args.save:
             end += [f"savegame {args.save}", "agent_sleep 10 agent_quit"]
         else:
-            end += ["agent_sleep 3 agent_quit"]
+            end += [quit_cmd]
         write_cfg(f"e{tag}.cfg", end)
+        args.ents_files = ents_files
+        if timed:
+            write_cfg(f"t{tag}.cfg", timed)
+            cmdline += ["+exec", f"agent/t{tag}.cfg"]
 
         if args.skill is not None:
             cmdline += ["+set", "g_gameskill", str(args.skill)]
@@ -283,7 +334,10 @@ def run(args):
 
     env = os.environ.copy()
     if sys.platform.startswith("linux") and not (env.get("DISPLAY") or env.get("WAYLAND_DISPLAY")):
-        sys.exit("no display for OpenGL: run under xvfb-run -a")
+        # headless: a virtual X server for the OpenGL window (Mesa llvmpipe renders on the CPU)
+        if not shutil.which("xvfb-run"):
+            sys.exit("no display for OpenGL and no xvfb-run: install xvfb (apt install xvfb xauth)")
+        cmdline = ["xvfb-run", "-a", "-s", f"-screen 0 {max(args.width, 1024)}x{max(height, 768)}x24"] + cmdline
     if sys.platform.startswith("linux") and not args.sound:
         env.setdefault("SDL_AUDIODRIVER", "dummy")       # no ALSA errors on machines without sound
 
@@ -340,10 +394,17 @@ def run(args):
         result = json.load(f)
     result["screenshot"] = png if os.path.exists(png) else None
     result["log"] = log
+    if args.ents_times:
+        result["ents"] = {t: (f if os.path.exists(f) else None) for t, f in args.ents_files.items()}
+        missing = [t for t, f in result["ents"].items() if not f]
+        if missing:
+            print(f"entity dumps not written for times {', '.join(missing)}; see {log}", file=sys.stderr)
+    if args.fixed:
+        result["agentstep_ms"] = args.fixed
     with open(js, "w") as f:
         json.dump(result, f, indent=2)
     print(json.dumps(result, indent=2))
-    return 0 if result["screenshot"] else 1
+    return 0 if result["screenshot"] and all(result.get("ents", {}).values()) else 1
 
 
 if __name__ == "__main__":

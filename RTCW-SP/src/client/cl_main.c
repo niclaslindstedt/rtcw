@@ -1364,7 +1364,9 @@ void CL_DownloadsComplete( void ) {
 	// this will also (re)load the UI
 	// if this is a local client then only the client part of the hunk
 	// will be cleared, note that this is done after the hunk mark has been set
+	Agent_LoadStage( "cl.downloads" );	// GE timing addition
 	CL_FlushMemory();
+	Agent_LoadStage( "cl.flush" );	// GE timing addition
 
 	// initialize the CGame
 	cls.cgameStarted = qtrue;
@@ -2310,11 +2312,13 @@ void CL_StartHunkUsers( void ) {
 	if ( !cls.rendererStarted ) {
 		cls.rendererStarted = qtrue;
 		CL_InitRenderer();
+		Agent_LoadStage( "cl.renderer" );	// GE timing addition
 	}
 
 	if ( !cls.soundStarted ) {
 		cls.soundStarted = qtrue;
 		S_Init();
+		Agent_LoadStage( "cl.sound" );	// GE timing addition
 	}
 
 	if ( !cls.soundRegistered ) {
@@ -2325,6 +2329,7 @@ void CL_StartHunkUsers( void ) {
 	if ( !cls.uiStarted ) {
 		cls.uiStarted = qtrue;
 		CL_InitUI();
+		Agent_LoadStage( "cl.ui" );	// GE timing addition
 	}
 }
 

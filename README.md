@@ -53,7 +53,13 @@ Start a level directly with `+set com_introplayed 1 +spmap escape1`.
     tools/agentshot.py --mp --map mp_beach --team allies --out /tmp/beach
 
 This loads the map, places the player, writes `/tmp/shot.png` and `/tmp/shot.json` (fps, render
-timings, the renderer's `r_speeds` counters, player state). See `AGENTS.md`.
+timings, the renderer's `r_speeds` counters, player state). On a Linux machine without a display
+(a cloud container with no GPU) it runs the engine under `xvfb-run` by itself (Mesa llvmpipe).
+
+    tools/agentshot.py --map escape1 --fixed --no-notarget --ents 0,5 --ents-filter ai_ --shot-at 5 --out /tmp/e
+
+writes the AI casts as JSON at game times 0 and 5 s and a picture at 5 s; with `--fixed` a run
+repeats exactly. See `AGENTS.md`.
 
 ## License
 
