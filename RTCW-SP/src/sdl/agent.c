@@ -40,6 +40,9 @@
 
 #include <unistd.h>
 
+int Agent_SV_WriteSharedEnts( const char *path, const char *prefix );	// agent_sv.c
+double Agent_SV_LevelTime( void );
+void Agent_SV_GameStarted( void );
 qboolean Agent_SV_SetPos( const vec3_t origin, const vec3_t angles );	// agent_sv.c
 qboolean Agent_SV_GetPos( vec3_t origin, vec3_t angles );
 int Key_StringToKeynum( char *str );	// client/cl_keys.c (not in keys.h)
@@ -611,6 +614,9 @@ static void Agent_LoadAdd( const char *stage, double now ) {
 void Agent_LoadStage( const char *stage ) {
 	double now;
 
+	if ( !strcmp( stage, "sv.game" ) ) {
+		Agent_SV_GameStarted();	// the engine's clock for agent_at under a mod's own library
+	}
 	if ( !agent_loadtimes || !agent_loadtimes->integer ) {
 		return;
 	}
@@ -663,7 +669,7 @@ static double Agent_LevelTime( void ) {
 		return -1;
 	}
 	fn = (agentLevelTime_t)Sys_GameSymbol( "Agent_Module_LevelTime" );
-	return fn ? fn() : -1;
+	return fn ? fn() : Agent_SV_LevelTime();	// a mod's own library: the engine's clock
 }
 
 static void Agent_Ents_f( void ) {
@@ -679,11 +685,17 @@ static void Agent_Ents_f( void ) {
 		return;
 	}
 	fn = (agentWriteEnts_t)Sys_GameSymbol( "Agent_Module_WriteEnts" );
-	if ( !fn ) {
-		Com_Printf( "agent_ents: the game module has no Agent_Module_WriteEnts (rebuild it with make)\n" );
-		return;
+	if ( fn ) {
+		n = fn( Cmd_Argv( 1 ), Cmd_Argc() > 2 ? Cmd_Argv( 2 ) : "", Cvar_VariableString( "mapname" ) );
+	} else {
+		// a mod's own library (fs_game), built without sdl/agent_game.c
+		Com_Printf( "agent_ents: the game module has no agent code (only the one built from this source has it); writing the fields the engine shares with any game\n" );
+		n = Agent_SV_WriteSharedEnts( Cmd_Argv( 1 ), Cmd_Argc() > 2 ? Cmd_Argv( 2 ) : "" );
+		if ( n == -1 ) {
+			Com_Printf( "agent_ents: no local game is running\n" );
+			return;
+		}
 	}
-	n = fn( Cmd_Argv( 1 ), Cmd_Argc() > 2 ? Cmd_Argv( 2 ) : "", Cvar_VariableString( "mapname" ) );
 	if ( n < 0 ) {
 		Com_Printf( "agent_ents: cannot write %s\n", Cmd_Argv( 1 ) );
 		return;
