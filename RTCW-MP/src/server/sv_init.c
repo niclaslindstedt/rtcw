@@ -455,6 +455,7 @@ void SV_SpawnServer( char *server, qboolean killBots ) {
 
 	Com_Printf( "------ Server Initialization ------\n" );
 	Com_Printf( "Server: %s\n",server );
+	Agent_LoadStage( "sv.start" );	// GE timing addition
 
 	// if not running a dedicated server CL_MapLoading will connect the client to the server
 	// also print some status stuff
@@ -462,6 +463,7 @@ void SV_SpawnServer( char *server, qboolean killBots ) {
 
 	// make sure all the client stuff is unloaded
 	CL_ShutdownAll();
+	Agent_LoadStage( "sv.shutdown" );	// GE timing addition
 
 	// clear the whole hunk because we're (re)loading the server
 	Hunk_Clear();
@@ -536,8 +538,10 @@ void SV_SpawnServer( char *server, qboolean killBots ) {
 	sv.checksumFeed = FS_RandChecksumFeed();
 #endif
 	FS_Restart( sv.checksumFeed );
+	Agent_LoadStage( "sv.fs" );	// GE timing addition
 
 	CM_LoadMap( va( "maps/%s.bsp", server ), qfalse, &checksum );
+	Agent_LoadStage( "sv.world" );	// GE timing addition
 
 	// set serverinfo visible name
 	Cvar_Set( "mapname", server );
@@ -562,6 +566,7 @@ void SV_SpawnServer( char *server, qboolean killBots ) {
 
 	// load and spawn all other entities
 	SV_InitGameProgs();
+	Agent_LoadStage( "sv.game" );	// GE timing addition
 
 	// don't allow a map_restart if game is modified
 	sv_gametype->modified = qfalse;
@@ -575,6 +580,7 @@ void SV_SpawnServer( char *server, qboolean killBots ) {
 
 	// create a baseline for more efficient communications
 	SV_CreateBaseline();
+	Agent_LoadStage( "sv.settle" );	// GE timing addition
 
 	for ( i = 0 ; i < sv_maxclients->integer ; i++ ) {
 		// send the new gamestate to all connected clients
@@ -671,6 +677,7 @@ void SV_SpawnServer( char *server, qboolean killBots ) {
 
 	// send a heartbeat now so the master will get up to date info
 	SV_Heartbeat_f();
+	Agent_LoadStage( "sv.end" );	// GE timing addition
 
 	Hunk_SetMark();
 

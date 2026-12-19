@@ -73,6 +73,15 @@ files are inside a Wise installer (`Setup/Setup.exe`); `tools/extract_data.py` u
 running it: it reads the ISO 9660 directory, inflates the installer's deflate streams and names
 them by matching each stream's CRC-32 with the WiseScript's install entries. That takes ~3 s and
 writes what the installer puts in `Main/`. From an installed game it copies `Main/*.pk3` instead.
+Images whose ISO 9660 tree holds only mangled 8.3 names (`SETUP_E4` for `Setup.exe`, as some
+retail rips have) are read through their Joliet tree. The Platinum edition's first disc has no
+installer for RTCW: its `Setup/Data/Main/sp_pak1-4.pk3` are copied as they are (`sp_pak3`/`sp_pak4`
+are the 1.3x/1.41 single player updates); it has no `pak0.pk3` or multiplayer paks, so run
+`make data` with the retail CD (or an install) first and the Platinum disc after it.
+
+Without a display or GPU (a cloud Linux container) everything runs: `make`, `make data` from an
+image, and `tools/agentshot.py` (it starts `xvfb-run` itself; Mesa llvmpipe renders). Install
+`build-essential libsdl2-dev zlib1g-dev libgl-dev xvfb xauth libgl1-mesa-dri` first.
 
 The GPL sources are SP 1.41 and MP 1.41b; the retail CD is 1.0 (no `sp_pak3`/`sp_pak4`,
 `mp_pak3-5`, `mp_bin` from the patches). Everything tested so far works with the 1.0 paks: SP menus,
@@ -198,6 +207,28 @@ success. A run takes about 4-5 s.
 - Other options: `--width/--height` (default 640x480, any size via `r_mode -1`), `--fov` (`cg_fov`),
   `--nohud` (`cg_draw2D 0`), `--skill` (`g_gameskill` 0-3), `--maxfps` (`com_maxfps`),
   `--windowed`, `--timeout`, `--demo` (timedemo of a recorded demo; none ship with the game).
+- Headless Linux (no `DISPLAY`/`WAYLAND_DISPLAY`, e.g. a cloud container with no GPU): the tool runs
+  the engine under `xvfb-run` by itself, and Mesa's llvmpipe renders the GL frames on the CPU
+  (packages `xvfb xauth libgl1-mesa-dri`). The JSON's `state.gl_renderer` says `llvmpipe`.
+- Observing outcomes (numbers, not pictures):
+  - `--ents T[,T...]`: at each game time T (seconds since the map started; `0` = the first frame
+    of the level) write `<out>.ents.<T>.json` (the `agent_ents` format below; T printed with `%g`).
+    `--ents-filter PREFIX` keeps only classnames starting with PREFIX (`ai_` for the AI casts,
+    `func_`, `misc_`). The run quits once the last dump is written; the result JSON lists them
+    under `ents`. Not with `--pause` (a paused world's clock stops).
+  - `--shot-at T`: take the screenshot at game time T with the world running (instead of after the
+    bench). Not with `--pause`.
+  - `--fixed [MS]`: every engine frame advances the clock by exactly MS milliseconds (default 10;
+    `-agentstep MS` below, `com_maxfps` 1000/MS), so a run repeats: same inputs, same dumps, same
+    picture. Without it the frame times and the random seeds follow the wall clock and runs
+    differ. The game then runs faster than real time, so the bench numbers mean nothing. The
+    result JSON gets `agentstep_ms`.
+  - The first sample of a map reads time 0.3 (the server runs frames while spawning). The AI casts
+    (`ai_soldier`, `ai_zombie`, ...) join as clients a few frames later, so they are missing from a
+    dump at 0.
+  - In single player the world waits on the briefing screen until `agent_pregame` starts the level,
+    so the AI begins moving a little after time 0. The server runs at `sv_fps` 20: game time moves
+    in 50 ms steps.
 - Captures look like the fullscreen game: the hidden window is created with `r_fullscreen 1`, so the
   renderer uses overbright lighting and the capture is gamma corrected the way
   `tr_init.c:RB_TakeScreenshot` does it. `--windowed` (and `--show`) renders like a window: darker.
@@ -241,9 +272,25 @@ JSON fields:
 | `agent_pause [0\|1]` | Freeze the world: sets `cl_paused` (what the in-game menus do). |
 | `agent_key <key>` | Press and release a key (key names as for `bind`: `MOUSE1`, `ESCAPE`, `SPACE`, ...). |
 | `agent_quit` | Exit immediately: no `wolfconfig.cfg` write. |
+| `agent_ents <file.json> [prefix]` | Write every in-use game entity (only those whose classname starts with `prefix`, if given) as JSON and print `agent_ents: N entities -> file`. Needs a local server. Read-only. Shape below. |
+| `agent_at <seconds> <cmds>` | Run `<cmds>` once the game time (seconds since the map started: `level.time - level.startTime`) reaches `<seconds>`; checked after every engine frame; fires at once if already past. Up to 32 pending, run in the order queued; waits while no local game runs, so it can be queued before the map: `+exec` a cfg of `agent_at 0 agent_ents /tmp/e.json` lines. The rest of the line is the command (quotes are not kept). |
+| `agent_loadtimes 0\|1` | GE timing addition. With 1, the first frame drawn in a newly loaded map prints the map's load by stage, in ms: `load: <stage> <ms> ms <count>x` and `load: total`. Stages as in `../quake3`: `sv.start`, `sv.shutdown`, `sv.fs`, `sv.world` (the collision map), `sv.game` (qagame and its entities), `sv.settle`, `sv.end`, `cl.gamestate`, `cl.downloads`, `cl.renderer`, `cl.sound`, `cl.ui`, `cl.flush`, `cl.load`, `cl.cgvm`, `cg.init`, `cg.cmap`, `cg.sounds`, `cg.world` (the renderer's map), `cg.media` (the rest of cgame's init), `frame.first`. Set it before the map loads: `./wolfsp +safe +set vid_hidden 1 +set s_initsound 0 +set com_introplayed 1 +set agent_loadtimes 1 +spdevmap escape1 +agent_when_ready agent_quit`. |
+| `-agentstep <ms>` (command-line option) | Every main-loop pass advances `Sys_Milliseconds` by exactly `<ms>` (a fake clock, no wall time), so frame times and the clock-taken random seeds (`G_InitGame`'s `srand`, `SV_SpawnServer`'s checksum feed) repeat. `com_maxfps` must allow `<ms>` frames (`1000 / com_maxfps <= ms`) or `Com_Frame` waits forever. Keep sound off (`s_initsound 0`). |
 | `+set agent_team "<args>"` | MP only: when the limbo menu shows for a spectator, run `team <args>` (e.g. `r 0 3 0 0`: axis, soldier, MP40; `game/g_cmds.c:Cmd_Team_f`) until the team is joined, then close the menu. |
 | `+set agent_pregame 1` | SP only: start the level as soon as the single player briefing screen shows (`UIMENU_PREGAME`): `fade`, `g_playerstart 1`, close the menus, as its arrow button's `uiScript playerstart` does. |
 | `+set vid_hidden 1` | Create the window hidden; rendering and capture still work; hardware gamma is not applied. |
+
+`agent_ents` JSON: `{"map", "skill" (g_gameskill), "gametype", "time" (seconds since the map started),
+"level_time_ms" (the game's `level.time`), "filter", "entities": [{"num" (entity number), "classname",
+"targetname", "target", "model", "model2", "aiName" (strings, `""` when unset), "origin"
+(`r.currentOrigin`), "angles" (a client's view angles, else `r.currentAngles`), "mins", "maxs",
+"velocity" (a client's `ps.velocity`, else `s.pos.trDelta`), "health", "takedamage", "eType", "trType",
+"contents", "flags", "onground" (bool), "groundentity" (entity number or -1; the world is 1022,
+`ENTITYNUM_WORLD`), "waterlevel", "frame", "nextthink" (seconds since the map started, 0 when none),
+"enemy" (entity number or -1), "spawnflags", "aiCharacter", "aiInactive", "pm_type" (clients and AI
+casts, else -1), "weapon", "team" (clients, else -1)}]}`. Floats are written with 9 significant
+digits (round-trip exact), NaN/inf as `null`. The AI casts are clients (entities 1-63 in single
+player; classname `ai_soldier`, `ai_zombie`, ...).
 
 Vanilla commands that are useful here: `god`, `notarget`, `noclip`, `give <item>|all|weapons|ammo|health`,
 `weapon <n>`, `spmap`/`spdevmap`, `savegame`/`loadgame`, `viewpos`, `cg_fov`, `cg_draw2D 0`,
@@ -282,8 +329,20 @@ code base for macOS and Linux, built by `RTCW-SP/Makefile.sdl`; adapted from `..
 
 Agent tooling (debug aids, not original; none of it changes game or renderer behavior):
 - `agent.c`, `agent_sv.c`, `agent_ref.c`, `agent_ref.h` (as in `../quake3`; RTCW weapons and player
-  state; `agent_key`, `agent_pregame`). `sys_sdl.c` calls `Agent_Init` in `Sys_Init` and
-  `Agent_Frame` after every `Com_Frame`. No id file was changed for the tooling.
+  state; `agent_key`, `agent_pregame`, `agent_ents`, `agent_at`). `sys_sdl.c` calls `Agent_Init` in
+  `Sys_Init` and `Agent_Frame` after every `Com_Frame`.
+- `agent_game.c`: built into qagame (`Makefile.sdl` `GAME_SRC`) against the game's own `g_local.h`,
+  exporting `Agent_Module_WriteEnts` and `Agent_Module_LevelTime` for `agent_ents`/`agent_at`;
+  read-only. `sys_sdl.c:Sys_LoadDll` remembers the qagame handle and `Sys_GameSymbol` dlsyms into it.
+- `-agentstep` (opt-in): `sys_sdl.c` advances a fake clock once per main-loop pass, and
+  `unix/unix_shared.c:Sys_Milliseconds` returns it while the option is on (the one id file the
+  tooling touches, marked `SDL port`). Without the option the clock is unchanged.
+- GE timing addition (map-load stages, `agent_loadtimes`): `Agent_LoadStage` in `sdl/agent.c`, its
+  prototype in `qcommon/qcommon.h` (an empty macro for the dedicated server), and one-line calls
+  marked `// GE timing addition` in `server/sv_init.c` (`SV_SpawnServer`), `client/cl_parse.c`
+  (`CL_ParseGamestate`), `client/cl_main.c` (`CL_DownloadsComplete`, `CL_StartHunkUsers`) and
+  `client/cl_cgame.c` (`CL_InitCGame` and the cgame's map syscalls). They read the clock only; game
+  behaviour is unchanged. The same in RTCW-MP.
 
 64-bit module ABI (the modules pass pointers to the engine and back):
 - `qcommon/qcommon.h`, `vm_local.h`, `vm.c`: `VM_DllSyscall`, the `systemCall` handlers
@@ -301,6 +360,13 @@ Agent tooling (debug aids, not original; none of it changes game or renderer beh
   pointers (were `(int)` casts).
 
 Engine and game edits (64-bit and toolchain; each marked `SDL port`):
+- `client/cl_main.c:CL_RefPrintf` (SP): `vsnprintf` into its 4 KB buffer (was `vsprintf`; Mesa lists
+  more than 4 KB of GL extensions, which `GfxInfo_f` prints, and `_FORTIFY_SOURCE` aborted). MP's
+  1.41b code already used `Q_vsnprintf`.
+- `Makefile.sdl`: botlib is built with `-fno-tree-vectorize` (SP, MP and the dedicated server):
+  `l_memory.c:GetMemory` blocks are only 8-byte aligned and GCC's vectorizer stores 16 bytes aligned
+  into them, a SIGSEGV in `l_precomp.c:PC_Directive_define` when the UI parses its menus on x86_64
+  Linux.
 - `botlib/be_aas_route.c`: the route cache (`maps/*.rcd`, 64 in pak0) holds `aas_routingcache_t`
   records in the 32-bit memory layout (3 pointers); `AAS_ReadCache`/`AAS_WriteCache` convert them
   (it crashed reading the retail files). `AAS_DecompressVis` end pointer without an int cast.

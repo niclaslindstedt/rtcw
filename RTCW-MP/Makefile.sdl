@@ -126,7 +126,10 @@ $(B)/engine/%.a:
 	@rm -f $@
 	@ar rcs $@ $^
 
-$(B)/engine/botlib/%.o: CFLAGS_EXTRA = -DBOTLIB
+# SDL port: no auto-vectorizing in botlib: its GetMemory blocks are only 8-byte aligned and GCC
+# emits aligned 16-byte stores (movaps) into them (SIGSEGV in l_precomp.c:PC_Directive_define
+# while the UI parses its menus, on x86_64 Linux)
+$(B)/engine/botlib/%.o: CFLAGS_EXTRA = -DBOTLIB -fno-tree-vectorize
 
 $(B)/engine/%.o: $(SRC)/%.c
 	@mkdir -p $(dir $@)
@@ -160,7 +163,10 @@ endif
 DED_CFLAGS = $(COMMON_CFLAGS) -DDEDICATED -DC_ONLY -DARCH_STRING=\"$(ARCH)\" $(ZLIB_CFLAGS)
 DED_OBJS   = $(DED_FILES:%=$(B)/ded/%.o) $(BOTLIB:%=$(B)/ded/botlib/%.o)
 
-$(B)/ded/botlib/%.o: CFLAGS_EXTRA = -DBOTLIB
+# SDL port: no auto-vectorizing in botlib: its GetMemory blocks are only 8-byte aligned and GCC
+# emits aligned 16-byte stores (movaps) into them (SIGSEGV in l_precomp.c:PC_Directive_define
+# while the UI parses its menus, on x86_64 Linux)
+$(B)/ded/botlib/%.o: CFLAGS_EXTRA = -DBOTLIB -fno-tree-vectorize
 $(B)/ded/%.o: $(SRC)/%.c
 	@mkdir -p $(dir $@)
 	@echo "  CC      $< (dedicated)"
@@ -182,7 +188,8 @@ GAME_SRC  = game/ai_cast game/ai_cast_characters game/ai_cast_debug game/ai_cast
             game/g_cmds game/g_combat game/g_items game/g_main game/g_mem game/g_misc game/g_missile \
             game/g_mover game/g_props game/g_save game/g_script game/g_script_actions game/g_session \
             game/g_spawn game/g_svcmds game/g_syscalls game/g_target game/g_team game/g_tramcar \
-            game/g_trigger game/g_utils game/g_vehicles game/g_weapon game/q_math game/q_shared
+            game/g_trigger game/g_utils game/g_vehicles game/g_weapon game/q_math game/q_shared \
+            sdl/agent_game
 CGAME_SRC = game/bg_animation game/bg_misc game/bg_pmove game/bg_slidemove game/q_math game/q_shared \
             ui/ui_shared cgame/cg_consolecmds cgame/cg_draw cgame/cg_drawtools cgame/cg_effects \
             cgame/cg_ents cgame/cg_event cgame/cg_flamethrower cgame/cg_info cgame/cg_localents \
