@@ -454,6 +454,9 @@ identical; the edits carry the same `SDL port` comments). MP-specific:
   (`cmdList->used`): `RC_END_OF_LIST` is only written when the frame is issued, so registering a
   shader mid-frame (the HUD's `CG_DrawPlayerAmmoValue`) walked into the previous frame's bytes and
   took two floats for the drawSurfs pointer: a crash in ~40% of MP starts. Not in SP's renderer.
+- `botlib/l_script.c:StripDoubleQuotes`, `StripSingleQuotes` move the string with `memmove` (was a
+  `strcpy` onto itself, which newer glibc garbles: picture names in the menu scripts were spoiled and
+  the limbo menu showed grey panels).
 - `ui/ui_main.c:_UI_Init`: if `ui_mp/ingame.txt` doesn't load the "main" menu (the 1.0 paks; the
   1.41 code expects the patch's paks), `uiInfo.inGameLoad` is set so `UIMENU_MAIN` loads
   `ui_mp/menus.txt` (`UI_LoadNonIngame`, otherwise dead code). Without it the main menu was black.
